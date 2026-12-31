@@ -9,6 +9,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
 :focus-visible{outline:3px solid #ffd23f;outline-offset:1px}
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #labels,#fly{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#labels::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,transparent 58%,#0a1c3042 100%)}
 #labels div{position:absolute;left:0;top:0;white-space:nowrap;will-change:transform;font:600 14px/1 "Barlow Condensed",sans-serif}
 #labels .city{background:var(--blue);color:#fff;padding:3px 7px 4px;border-radius:3px;box-shadow:0 0 0 1.5px #fff,0 2px 6px #0005}
 #labels .city{text-align:center}#labels .big{font-size:17px}

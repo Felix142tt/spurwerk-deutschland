@@ -40,3 +40,7 @@ Spielstände liegen im lokalen Speicher des Browsers.
 - Barlow und Barlow Condensed über Google Fonts (SIL Open Font License)
 
 Grenzen, Flüsse und Höhen sind von Hand vereinfacht und nicht maßstabsgetreu.
+
+## Daten
+
+Die Einwohnerzahlen sind der amtliche Stand vom 31.12.2025 laut [Wikipedia](https://de.wikipedia.org/wiki/Liste_der_Gro%C3%9F-_und_Mittelst%C3%A4dte_in_Deutschland). Sie gelten beim Spielstart, egal in welchem Jahr.

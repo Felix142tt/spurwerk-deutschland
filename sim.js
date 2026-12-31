@@ -15,11 +15,10 @@ const euro = v => { const a = Math.abs(v), s = v < 0 ? '−' : ''; return s + (a
 const num = v => Math.round(v).toLocaleString('de-DE');
 
 function newGame(o) {
-  G = {v: 2, y0: o.year, day: 0, uid: 1, stations: [], lines: [], veh: [], contracts: [], done: {}, news: [], stats: {pax: 0, cargo: 0}, debt: 0, rival: o.rival,
+  G = {v: 2, pv: 1, y0: o.year, day: 0, uid: 1, stations: [], lines: [], veh: [], contracts: [], done: {}, news: [], stats: {pax: 0, cargo: 0}, debt: 0, rival: o.rival,
     co: [null, mkCo(o.name, '#d8232a', o.money), mkCo('Nordwind Logistik', '#0e8f7e', 1800000)], cities: [], inds: []};
   [rail, road, tram, railO, roadO, tramO, block].forEach(a => a.fill(0)); stAt = new Map();
-  const grow = clamp((o.year - 1950) / 90, 0, 1);
-  G.cities = CITIES.map((c, i) => ({id: i, n: c[0], x: Math.floor(px(c[1])) + .5, z: Math.floor(pz(c[2])) + .5, pop: c[3] * 1000 * (1 + grow * .25), got: {}, srv: 0, moved: 0, made: 0, lm: 0, lt: 0}));
+  G.cities = CITIES.map((c, i) => ({id: i, n: c[0], x: Math.floor(px(c[1])) + .5, z: Math.floor(pz(c[2])) + .5, pop: c[3], got: {}, srv: 0, moved: 0, made: 0, lm: 0, lt: 0}));
   setUrban();
   for (const [k, n, lo, la] of PLANTS) { const sp = findFree(px(lo), pz(la), 9); if (sp < 0) continue; const d = INDUSTRY[k], id = G.inds.length;
     G.inds.push({id, k, n, t: sp, x: tx(sp) + 1, z: tz(sp) + 1, prod: d.prod ? Math.round(d.prod * (.8 + hash(id, 3) * .5)) : 0, stock: {}, made: 0, moved: 0, lm: 0, lt: 0}); block4(sp, id + 1); }
@@ -198,7 +197,7 @@ function daily() { for (const s of G.stations) { const v = covers(s); s._c = v.c
 function monthly() { let nr = [0, 0, 0], nw = [0, 0, 0]; for (let t = 0; t < N; t++) { if (rail[t]) nr[railO[t]]++; if (road[t]) nw[roadO[t]]++; if (tram[t]) nw[tramO[t]]++; }
   for (const o of [ME, AI]) { if (o === AI && !G.rival) continue; const c = G.co[o]; pay(o, -(nr[o] * 130 + nw[o] * 60 + G.stations.reduce((n, s) => n + (s.o === o ? MODES[s.m].cost * .06 * s.lv + (plats(s) - 1) * PLATFORM * .06 : 0), 0)) / 12, 'infra'); pay(o, -c.loan * .04 / 12, 'int'); c.hist.push(Math.round(value(o))); if (c.hist.length > 600) c.hist.shift(); }
   for (const v of G.veh) { const r = model(v.md).run / 12 * (1 + v.w.length * .06); pay(v.o, -r, 'run'); v.py -= r; }
-  let grew = false; for (const c of G.cities) { const kinds = CITY_WANTS.filter(k => c.got[k] > 0).length, r = .0002 + (kinds ? .0009 + kinds * .0007 : 0), a = cityR(c); c.pop *= 1 + r; c.srv = kinds; c.got = {}; if (cityR(c) - a > .002) grew = true; c.lm = c.made; c.lt = c.moved; c.made = c.moved = 0; }
+  let grew = false; for (const c of G.cities) { const kinds = CITY_WANTS.filter(k => c.got[k] > 0).length, r = kinds ? .0003 + kinds * .0002 : 0, a = cityR(c); c.pop *= 1 + r; c.srv = kinds; c.got = {}; if (cityR(c) - a > .002) grew = true; c.lm = c.made; c.lt = c.moved; c.made = c.moved = 0; }
   for (const i of G.inds) { i.lm = i.made; i.lt = i.moved; const f = i.made ? i.moved / i.made : 0; i.made = i.moved = 0; if (i.prod && Math.random() < .06) { const u = Math.random() < .35 + f * .6, was = i.prod; i.prod = Math.round(clamp(i.prod * (u ? 1.18 : .88), 60, 900)); if (f > 0 && i.prod !== was) EV.news(`${INDUSTRY[i.k].n} ${i.n} ${u ? 'steigert' : 'senkt'} die Förderung auf ${i.prod} im Monat.`, u ? 2 : 0, i.t); } }
   G.contracts = G.contracts.filter(k => { if (k.end > G.day) return true; if (k.got > 0) EV.news(`Auftrag für ${CARGO[k.c].n} ist abgelaufen.`, 1); return false; }); if (G.contracts.length < 4 && Math.random() < .4) newContract();
   if (dateOf(G.day).getUTCMonth() % 6 === 0 && grew) { setUrban(); const ch = growStreets(); if (ch.length) netChanged([...new Set(ch)]); EV.cities(); }
@@ -229,7 +228,7 @@ function aiMonth() { const c = G.co[AI]; const mine = G.veh.filter(v => v.o === 
 // ---------- Speichern ----------
 const pack = a => { const r = []; for (let t = 0; t < N; t++) if (a[t]) r.push(t, a[t]); return r; }, unpack = (a, r) => { a.fill(0); for (let i = 0; i < r.length; i += 2) a[r[i]] = r[i + 1]; };
 function saveObj() { return {...G, veh: G.veh.map(v => ({...v, path: undefined, pt: v.st === 'move' && v.path.tiles ? v.path.tiles[0] : -1})), net: [rail, road, railO, roadO, tram, tramO].map(pack)}; }
-function loadObj(o) { o = JSON.parse(JSON.stringify(o)); const net = o.net; delete o.net; G = o; [rail, road, railO, roadO, tram, tramO].forEach((a, i) => unpack(a, net[i])); block.fill(0); stAt = new Map(); setUrbanAfter();
+function loadObj(o) { o = JSON.parse(JSON.stringify(o)); const net = o.net; delete o.net; G = o; if (!G.pv) { G.cities.forEach((c, i) => { c.n = CITIES[i][0]; c.pop = CITIES[i][3]; }); G.pv = 1; } [rail, road, railO, roadO, tram, tramO].forEach((a, i) => unpack(a, net[i])); block.fill(0); stAt = new Map(); setUrbanAfter();
   for (const s of G.stations) { for (const t of parts(s)) stAt.set(t, s); if (s.m === 'air') block4(s.t, 5000 + s.id); if (s.m === 'water') block[s.t] = 5000 + s.id; } netVer++; routes.clear();
   for (const v of G.veh) { if (v.st !== 'move') continue; const l = line(v.l), b = station(l.stops[v.i].s), a = station(v.from); v.path = route(l.m, v.pt >= 0 ? v.pt : endpoint(a), endpoint(b)); if (!v.path) { v.st = 'lost'; v.at = v.from; v.tm = 0; v.i = (v.i + l.stops.length - 1) % l.stops.length; } else { v.d = Math.min(v.d, v.path.len); v.k = 0; while (v.k + 2 < v.path.nd.length && v.d >= v.path.nd[v.k + 1]) v.k++; } } }
 function setUrbanAfter() { for (const i of G.inds) block4(i.t, i.id + 1); setUrban(); }
