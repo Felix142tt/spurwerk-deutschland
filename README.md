@@ -1,6 +1,6 @@
 # Spurwerk Deutschland
 
-Eine Transport- und Wirtschaftssimulation in 3D auf einer Deutschlandkarte. Du baust Schienen, Straßen, Bahnhöfe, Häfen und Flughäfen, richtest Linien ein und versorgst Städte und Werke.
+Eine Transport- und Wirtschaftssimulation in 3D auf einer Deutschlandkarte. Du baust Schienen, Straßen, Straßenbahnen, Bahnhöfe, Häfen und Flughäfen, richtest Linien ein und versorgst Städte und Werke.
 
 Spurwerk ist ein eigenständiges Spiel mit eigenem Code und eigener Grafik. Alle 3D-Modelle entstehen im Browser aus Grundkörpern.
 
@@ -17,7 +17,8 @@ Mit GitHub Pages läuft es auch direkt online: Settings → Pages → Branch `ma
 | Karte verschieben | Ziehen oder WASD |
 | Drehen und neigen | Rechts ziehen oder Q, E |
 | Zoomen | Mausrad |
-| Werkzeug wählen | 1 bis 9 |
+| Werkzeug wählen | 1 bis 9 und 0 |
+| Abreißen | X |
 | Abbrechen | Esc |
 | Pause | Leertaste |
 

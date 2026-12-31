@@ -50,7 +50,14 @@ const CITIES = [['Berlin',13.4,52.52,3300],['Hamburg',10.0,53.56,1650],['Münche
 ['Osnabrück',8.05,52.27,150],['Regensburg',12.1,49.02,125],['Würzburg',9.93,49.79,110],['Ulm',9.99,48.4,95],['Göttingen',9.93,51.54,90],['Trier',6.64,49.76,85],
 ['Koblenz',7.59,50.36,95],['Cottbus',14.33,51.76,85],['Schwerin',11.41,53.63,95],['Görlitz',14.97,51.15,80],['Passau',13.42,48.57,45],['Aachen',6.08,50.78,170],
 ['Wolfsburg',10.79,52.42,60],['Halle',11.97,51.48,270],['Flensburg',9.44,54.78,85],['Konstanz',9.17,47.68,55],['Neubrandenburg',13.26,53.56,45],['Emden',7.21,53.37,45],
-['Bayreuth',11.58,49.94,60],['Stralsund',13.08,54.3,60],['Frankfurt (Oder)',14.52,52.33,60],['Kempten',10.31,47.73,50],['Rosenheim',12.13,47.86,45]];
+['Bayreuth',11.58,49.94,60],['Stralsund',13.08,54.3,60],['Frankfurt (Oder)',14.52,52.33,60],['Kempten',10.31,47.73,50],['Rosenheim',12.13,47.86,45],
+['Duisburg',6.74,51.42,480],['Wuppertal',7.18,51.25,360],['Potsdam',13.02,52.37,120],['Braunschweig',10.52,52.27,250],['Mainz',8.25,49.97,190],['Heidelberg',8.72,49.38,130],
+['Heilbronn',9.22,49.14,110],['Oldenburg',8.21,53.14,140],['Paderborn',8.75,51.72,110],['Siegen',8.02,50.87,110],['Gießen',8.68,50.58,75],['Fulda',9.68,50.55,60],
+['Jena',11.59,50.93,100],['Gera',12.08,50.88,120],['Zwickau',12.5,50.72,130],['Plauen',12.13,50.5,80],['Dessau',12.24,51.83,100],['Stendal',11.86,52.6,40],
+['Lüneburg',10.41,53.25,60],['Celle',10.08,52.62,60],['Hildesheim',9.95,52.13,95],['Bremerhaven',8.6,53.55,120],['Wilhelmshaven',8.08,53.53,95],['Cuxhaven',8.68,53.83,45],
+['Greifswald',13.38,54.07,60],['Hof',11.88,50.29,50],['Bamberg',10.89,49.89,70],['Ingolstadt',11.42,48.77,90],['Landshut',12.15,48.54,55],['Offenburg',7.94,48.47,50],
+['Reutlingen',9.21,48.49,95],['Ravensburg',9.61,47.78,45],['Garmisch',11.1,47.51,27],['Kaiserslautern',7.77,49.44,100],['Suhl',10.69,50.61,45],['Eberswalde',13.82,52.83,50],
+['Lingen',7.32,52.52,45],['Husum',9.07,54.47,22],['Nordhausen',10.79,51.5,50],['Schweinfurt',10.23,50.05,55],['Weiden',12.16,49.68,45],['Neuruppin',12.8,52.92,30],['Parchim',11.85,53.43,20]];
 const HIGHWAYS = [['Hamburg','Lübeck'],['Hamburg','Bremen'],['Berlin','Magdeburg'],['Magdeburg','Hannover'],['Essen','Dortmund'],['Düsseldorf','Essen'],['Köln','Bonn'],
 ['Frankfurt','Mannheim'],['Mannheim','Karlsruhe'],['Stuttgart','Ulm'],['Ulm','Augsburg'],['Augsburg','München'],['Leipzig','Halle'],['Chemnitz','Dresden'],['Nürnberg','Bayreuth']];
 
@@ -78,14 +85,16 @@ const PLANTS = [['zeche','Recklinghausen',7.3,51.7],['zeche','Moers',6.5,51.52],
 ['brauerei','Oberbayern',11.45,48.02],['brauerei','Hellweg',7.65,51.55],['brauerei','Franken',10.95,49.8],['brauerei','Alster',10.12,53.68],['brauerei','Heidesand',13.9,51.15],['brauerei','Fulda',9.65,50.55],
 ['oelhafen','Jade',8.0,53.5],['oelhafen','Warnow',12.2,54.12],['chemie','Rheinpfalz',8.3,49.42],['chemie','Saaletal',12.0,51.32],['chemie','Emscher',7.15,51.55]];
 
-const MODES = {rail:{n:'Zug',st:'Bahnhof',rad:4,cost:55000}, road:{n:'Straße',st:'Haltestelle',rad:3,cost:14000}, water:{n:'Schiff',st:'Hafen',rad:5,cost:80000}, air:{n:'Flugzeug',st:'Flughafen',rad:7,cost:420000}};
+const MODES = {rail:{n:'Zug',st:'Bahnhof',rad:4,cost:55000}, road:{n:'Straße',st:'Bushaltestelle',rad:3,cost:14000}, tram:{n:'Straßenbahn',st:'Tramhaltestelle',rad:2,cost:9000}, water:{n:'Schiff',st:'Hafen',rad:5,cost:80000}, air:{n:'Flugzeug',st:'Flughafen',rad:7,cost:420000}};
 // Fahrzeuge: Modus, Name, Baujahr, km/h, Preis, Jahreskosten, Kapazitätsfaktor, max. Wagen, Modell
 const MODELS = [
 {id:'r1',m:'rail',n:'Dampflok Bergfalke',y:1940,v:95,p:70000,run:9000,max:6,g:'steam'}, {id:'r2',m:'rail',n:'Diesellok Rotmilan',y:1958,v:125,p:115000,run:11000,max:8,g:'diesel'},
 {id:'r3',m:'rail',n:'E-Lok Eisvogel',y:1969,v:165,p:190000,run:13000,max:10,g:'elok'}, {id:'r4',m:'rail',n:'Schnellzug Mauersegler',y:1990,v:280,p:520000,run:30000,max:10,g:'fast',only:['pax','post']},
 {id:'r5',m:'rail',n:'Güterlok Wisent',y:2004,v:180,p:340000,run:17000,max:14,g:'elok'},
 {id:'s1',m:'road',n:'Rundhauber 50',y:1940,v:62,p:14000,run:2600,cap:1,g:'road'}, {id:'s2',m:'road',n:'Frontlenker 70',y:1968,v:88,p:26000,run:3600,cap:1.7,g:'road'}, {id:'s3',m:'road',n:'Stromer 20',y:2018,v:100,p:52000,run:3000,cap:2.4,g:'road'},
+{id:'t1',m:'tram',n:'Zweiachser Spatz',y:1940,v:50,p:32000,run:3200,cap:1.6,g:'tram',only:['pax']}, {id:'t2',m:'tram',n:'Gelenkwagen Amsel',y:1962,v:70,p:64000,run:4600,cap:3,g:'tram',only:['pax']}, {id:'t3',m:'tram',n:'Niederflurbahn Schwalbe',y:1994,v:85,p:120000,run:6200,cap:4.5,g:'tram',only:['pax']},
 {id:'w1',m:'water',n:'Lastkahn Lotte',y:1940,v:42,p:95000,run:9000,cap:12,g:'ship'}, {id:'w2',m:'water',n:'Motorschiff Hanna',y:1978,v:60,p:210000,run:14000,cap:22,g:'ship'},
 {id:'a1',m:'air',n:'Propeller Kranich 4',y:1948,v:420,p:260000,run:34000,cap:2.2,g:'plane',only:['pax','post']}, {id:'a2',m:'air',n:'Düsenjet Habicht',y:1968,v:640,p:620000,run:62000,cap:5,g:'plane',only:['pax','post']}, {id:'a3',m:'air',n:'Breitrumpf Albatros',y:2003,v:680,p:1200000,run:90000,cap:9,g:'plane',only:['pax','post']}];
 const UNIT = {pax:40,post:30};           // je Wagen; sonst 26
 const SPEED = 45;                        // km/h je Feld und Tag
+const PLATFORM = 25000, MAXPLAT = 12;    // Preis je weiterem Bahnsteig, höchste Zahl je Bahnhof

@@ -1,8 +1,8 @@
-// Spurwerk – Gelände, Felder, Wegsuche. Ein Feld sind rund 5 km.
-const W = 140, D = 180, N = W * D, FW = W * 2 + 1, FD = D * 2 + 1;
+// Spurwerk – Gelände, Felder, Wegsuche. Ein Feld sind rund 4 km.
+const W = 180, D = 240, KS = W / 140, KM = 5 / KS, N = W * D, FW = W * 2 + 1, FD = D * 2 + 1;
 const DX = [1,1,0,-1,-1,-1,0,1], DZ = [0,1,1,1,0,-1,-1,-1], DL = [1,Math.SQRT2,1,Math.SQRT2,1,Math.SQRT2,1,Math.SQRT2];
 const LAND = 0, SEA = 1, FOREIGN = 2;
-const px = lon => (lon - 5.5) * 14, pz = lat => (55.2 - lat) * 22.24;
+const px = lon => (lon - 5.5) * 14 * KS, pz = lat => (55.2 - lat) * 22.24 * KS;
 const tileAt = (x, z) => (z | 0) * W + (x | 0), tx = t => t % W, tz = t => (t / W) | 0;
 const inside = (x, z) => x >= 0 && z >= 0 && x < W && z < D;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -32,19 +32,19 @@ function baseHeight(lon, lat) {
 function genWorld() {
   const L0 = new Float32Array(FW * FD);
   for (let j = 0; j < FD; j++) for (let i = 0; i < FW; i++) {
-    const k = j * FW + i, x = i / 2, z = j / 2, lon = x / 14 + 5.5 + (noise(x * .9, z * .9, 3) - .5) * .07, lat = 55.2 - z / 22.24 + (noise(x * .9, z * .9, 4) - .5) * .05;
+    const k = j * FW + i, x = i / 2, z = j / 2, lon = x / 14 / KS + 5.5 + (noise(x * .9, z * .9, 3) - .5) * .07, lat = 55.2 - z / 22.24 / KS + (noise(x * .9, z * .9, 4) - .5) * .05;
     const home = inPoly(BORDER, lon, lat) || ISLANDS.some(p => inPoly(p, lon, lat)); homeF[k] = home;
     L0[k] = home || !(SEAS.some(p => inPoly(p, lon, lat))) || FOREIGN_ISLES.some(q => ((lon - q[0]) / q[2]) ** 2 + ((lat - q[1]) / q[3]) ** 2 < 1) ? 1 : 0;
   }
   for (let j = 0; j < FD; j++) for (let i = 0; i < FW; i++) { let s = 0, c = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const u = i + a, v = j + b; if (u >= 0 && v >= 0 && u < FW && v < FD) { s += L0[v * FW + u]; c++; } } landF[j * FW + i] = s / c; }
   for (let j = 0; j < FD; j++) for (let i = 0; i < FW; i++) {
-    const k = j * FW + i, l = landF[k], h = baseHeight(i / 2 / 14 + 5.5, 55.2 - j / 2 / 22.24);
+    const k = j * FW + i, l = landF[k], h = baseHeight(i / 2 / 14 / KS + 5.5, 55.2 - j / 2 / 22.24 / KS);
     Hf[k] = l < .5 ? -(.5 - l) * 1.4 - .02 : .08 + h * smooth(.45, 1, l);
   }
   for (let t = 0; t < N; t++) { const k = (tz(t) * 2 + 1) * FW + tx(t) * 2 + 1; kind[t] = landF[k] < .5 ? SEA : homeF[k] ? LAND : FOREIGN; }
   // Seen und Flüsse in das Gelände schneiden
   const near = new Float32Array(FW * FD).fill(99), lev = new Float32Array(FW * FD);
-  for (const q of LAKES) { const x = px(q[0]), z = pz(q[1]), r = q[4] * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); let y = 9;
+  for (const l of LAKES) { const q = [l[0], l[1], l[2] * KS, l[3] * KS, l[4]], x = px(q[0]), z = pz(q[1]), r = q[4] * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); let y = 9;
     for (let a = 0; a < 6.28; a += .3) { const u = Math.cos(a) * q[2], v = Math.sin(a) * q[3]; y = Math.min(y, H(x + u * c - v * s, z + u * s + v * c)); }
     y = Math.max(.1, y); lakes.push({x, z, rx: q[2], rz: q[3], r, y});
     for (let j = Math.max(0, (z - 9) * 2 | 0); j < Math.min(FD, (z + 9) * 2); j++) for (let i = Math.max(0, (x - 9) * 2 | 0); i < Math.min(FW, (x + 9) * 2); i++) {
