@@ -100,7 +100,7 @@ const gA = new Float32Array(N), pA = new Int32Array(N), dA = new Int8Array(N);
 // Felder mit Häusern: Straßen führen daran vorbei und werden dort nicht verbreitert
 const homes = t => t >= 0 && (urban[t] || village[t]) && !river[t] && !rail[t] && !block[t] && !stAt.has(t);
 const razes = (t, s, d) => homes(t) || homes(s) || d & 1 && (homes(step(t, (d + 7) % 8)) || homes(step(t, (d + 1) % 8)));
-const narrow = (a, b) => lane[a] && !homes(a) || lane[b] && !homes(b);
+const narrow = (a, b) => lane[a] || lane[b], widens = (a, b) => lane[a] && !homes(a) || lane[b] && !homes(b);
 function planTrack(k, a, b, o, opt = 0) {
   const wide = k === 'road' && o && !opt, net = NET[k], base = COST[k], ok = t => { if (kind[t] !== LAND) return false; const s = stAt.get(t); if (s) return compat(s.m, k); return !block[t]; };
   if (a === b || !ok(a) || !ok(b)) return null;
@@ -111,13 +111,15 @@ function planTrack(k, a, b, o, opt = 0) {
     for (let d = 0; d < 8; d++) { const s = step(t, d); if (s < 0 || shut[s] || !ok(s) || far < 1e9 && octile(a, s) + octile(s, b) > far) continue; let w;
       const tn = dA[t] < 0 ? 0 : turn(dA[t], d); if (tn > 2) continue;
       const dh = Math.abs(nodeH[s] - nodeH[t]); if (k === 'rail' && dh > 1.3) continue;
-      if (net[t] >> d & 1) w = wide && narrow(t, s) ? stepCost(k, t, s, d) * .5 : base * .25 * DL[d]; else w = stepCost(k, t, s, d) * (urban[s] ? 1.1 : 1) * (opt === 2 ? .6 + 1.5 * noise(tx(s) * .45, tz(s) * .45, 61) : 1) + dh * base * 2;
+      if (net[t] >> d & 1) w = wide && widens(t, s) ? stepCost(k, t, s, d) * .5 : base * .25 * DL[d]; else w = stepCost(k, t, s, d) * (urban[s] ? 1.1 : 1) * (opt === 2 ? .6 + 1.5 * noise(tx(s) * .45, tz(s) * .45, 61) : 1) + dh * base * 2;
       if (spare && !(net[t] >> d & 1) && razes(t, s, d)) w += base * 60;
+      // Die Straßenbahn fährt, wo es geht, auf der vorhandenen Straße
+      if (k === 'tram' && !(net[t] >> d & 1) && !(road[t] >> d & 1)) w += base * (razes(t, s, d) ? 30 : 2);
       w += tn * base * (tn > 1 ? 1.2 : .12);
       const g = gA[t] + w; if (g < gA[s]) { gA[s] = g; pA[s] = t; dA[s] = d; q.push(g + octile(s, b) * base * hw, s); } } }
   if (pA[b] < 0) return null;
   const tiles = []; for (let t = b; t >= 0; t = pA[t]) tiles.push(t); tiles.reverse();
-  let cost = 0, len = 0, bridges = 0, raze = 0; for (let i = 0; i + 1 < tiles.length; i++) { const d = dA[tiles[i + 1]]; if (!(net[tiles[i]] >> d & 1)) { if (spare && razes(tiles[i], tiles[i + 1], d)) raze++; cost += stepCost(k, tiles[i], tiles[i + 1], d); len++; if (river[tiles[i + 1]]) bridges++; } else if (wide && narrow(tiles[i], tiles[i + 1])) { cost += stepCost(k, tiles[i], tiles[i + 1], d) * .5; len++; } }
+  let cost = 0, len = 0, bridges = 0, raze = 0; for (let i = 0; i + 1 < tiles.length; i++) { const d = dA[tiles[i + 1]]; if (!(net[tiles[i]] >> d & 1)) { if (spare && razes(tiles[i], tiles[i + 1], d)) raze++; cost += stepCost(k, tiles[i], tiles[i + 1], d); len++; if (river[tiles[i + 1]]) bridges++; } else if (wide && widens(tiles[i], tiles[i + 1])) { cost += stepCost(k, tiles[i], tiles[i + 1], d) * .5; len++; } }
   return {k, wide, raze, tiles, cost: Math.round(cost), len, bridges, dirs: tiles.slice(1).map(t => dA[t])};
 }
 function stepCost(k, t, s, d) { const b = COST[k]; let c = b * DL[d] + Math.abs(nodeH[s] - nodeH[t]) * b * 3;
