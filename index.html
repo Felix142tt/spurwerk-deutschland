@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Spurwerk Deutschland</title>
+<meta name="claude:search" content="Spurwerk Deutschland ist eine Transport- und Wirtschaftssimulation in 3D auf einer Deutschlandkarte. Man baut Schienen, Straßen, Bahnhöfe, Häfen und Flughäfen, richtet Linien ein, kauft Fahrzeuge und versorgt Städte und Werke. Tycoon-Aufbauspiel, Eisenbahnspiel, Verkehrssimulation.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="3D-Karte von Deutschland"></canvas>
+<div id="labels" aria-hidden="true"></div>
+<div id="game" hidden>
+  <header id="top">
+    <button id="co" data-a="fin" title="Finanzen öffnen"><b id="coName"></b><span id="money"></span></button>
+    <div id="date"></div>
+    <div id="speed" role="group" aria-label="Spieltempo"></div>
+    <nav id="tabs"></nav>
+  </header>
+  <aside id="panel" hidden></aside>
+  <div id="hint" hidden></div>
+  <div id="guide"></div>
+  <div id="toasts" role="status"></div>
+  <canvas id="mini" width="140" height="180" aria-label="Übersichtskarte"></canvas>
+  <footer id="tools" role="toolbar" aria-label="Werkzeuge"></footer>
+</div>
+<div id="fly" aria-hidden="true"></div>
+<main id="start">
+  <div id="sign">
+    <h1>Spurwerk Deutschland</h1>
+    <p>Verbinde Städte und Werke zwischen Küste und Alpen mit Bahn, Straße, Schiff und Flugzeug.</p>
+    <p id="load">Die Landschaft wird aufgebaut …</p>
+    <form id="opts" hidden>
+      <label for="fName">Name deiner Gesellschaft<input id="fName" maxlength="24" value="Deutsche Spurwerke"></label>
+      <div class="two">
+        <label for="fYear">Startjahr<select id="fYear"><option>1950</option><option>1970</option><option>1992</option><option>2010</option></select></label>
+        <label for="fMoney">Startkapital<select id="fMoney"><option value="4000000">4 Mio. € (leicht)</option><option value="2500000" selected>2,5 Mio. € (normal)</option><option value="1500000">1,5 Mio. € (schwer)</option></select></label>
+      </div>
+      <label class="chk" for="fRival"><input id="fRival" type="checkbox" checked>Konkurrenz: Nordwind Logistik baut mit</label>
+      <div class="row"><button type="submit" class="go">Neues Spiel</button><button type="button" id="cont" hidden>Spielstand fortsetzen</button></div>
+    </form>
+  </div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="data.js"></script>
+<script src="world.js"></script>
+<script src="sim.js"></script>
+<script src="render.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,212 @@
+// Spurwerk – Spiellogik: Bau, Linien, Fahrzeuge, Wirtschaft. Kennt weder DOM noch 3D.
+const rail = new Uint8Array(N), road = new Uint8Array(N), railO = new Uint8Array(N), roadO = new Uint8Array(N);
+const urban = new Uint8Array(N), block = new Int16Array(N);
+let G = null, stAt = new Map(), netVer = 1, routes = new Map(), occ = new Map();
+const EV = {news() {}, money() {}, tiles() {}, stations() {}, cities() {}, over() {}};   // von der Oberfläche belegt
+const ME = 1, AI = 2;
+const cityR = c => .75 + Math.sqrt(c.pop / 1e6) * 1.9;
+const dateOf = d => new Date(Date.UTC(G.y0, 2, 1) + d * 864e5), yearNow = () => dateOf(G.day).getUTCFullYear();
+const dist2 = (a, b) => Math.hypot(tx(a) - tx(b), tz(a) - tz(b));
+const station = id => G.stations.find(s => s.id === id), line = id => G.lines.find(l => l.id === id), model = id => MODELS.find(m => m.id === id);
+const euro = v => { const a = Math.abs(v), s = v < 0 ? '−' : ''; return s + (a >= 1e7 ? (a / 1e6).toFixed(1).replace('.', ',') + ' Mio.' : Math.round(a).toLocaleString('de-DE')) + ' €'; };
+const num = v => Math.round(v).toLocaleString('de-DE');
+
+function newGame(o) {
+  G = {v: 1, y0: o.year, day: 0, uid: 1, stations: [], lines: [], veh: [], contracts: [], done: {}, news: [], stats: {pax: 0, cargo: 0}, debt: 0, rival: o.rival,
+    co: [null, mkCo(o.name, '#d8232a', o.money), mkCo('Nordwind Logistik', '#0e8f7e', 1800000)], cities: [], inds: []};
+  [rail, road, railO, roadO, block].forEach(a => a.fill(0)); stAt = new Map();
+  const grow = clamp((o.year - 1950) / 90, 0, 1);
+  G.cities = CITIES.map((c, i) => ({id: i, n: c[0], x: Math.floor(px(c[1])) + .5, z: Math.floor(pz(c[2])) + .5, pop: c[3] * 1000 * (1 + grow * .25), got: {}, srv: 0, moved: 0, made: 0, lm: 0, lt: 0}));
+  setUrban();
+  for (const [k, n, lo, la] of PLANTS) { const sp = findFree(px(lo), pz(la), 9); if (sp < 0) continue; const d = INDUSTRY[k], id = G.inds.length;
+    G.inds.push({id, k, n, t: sp, x: tx(sp) + 1, z: tz(sp) + 1, prod: d.prod ? Math.round(d.prod * (.8 + hash(id, 3) * .5)) : 0, stock: {}, made: 0, moved: 0, lm: 0, lt: 0}); block4(sp, id + 1); }
+  G.land = 1; for (const [a, b] of HIGHWAYS) { const f = n => { const c = G.cities.find(c => c.n === n); return landNear(tileAt(c.x, c.z)); }, p = planTrack('road', f(a), f(b), 0); if (p) applyTrack('road', p, 0); }
+  G.co[ME].fin = [mkFin(o.year)]; G.co[AI].fin = [mkFin(o.year)]; netVer++; routes.clear();
+  for (let i = 0; i < 3; i++) newContract();
+}
+const mkFin = y => ({y, inc: {}, run: 0, infra: 0, build: 0, buy: 0, int: 0, other: 0});
+const mkCo = (n, col, money) => ({n, col, money, loan: Math.min(money, 1000000), max: 5000000, hist: [], fin: []});
+const landNear = t => { if (kind[t] === LAND && !river[t]) return t; for (let d = 0; d < 8; d++) { const s = step(t, d); if (s >= 0 && kind[s] === LAND && !river[s] && !block[s]) return s; } return t; };
+const free = t => t >= 0 && kind[t] === LAND && !river[t] && !block[t] && !rail[t] && !road[t] && !stAt.has(t);
+const four = t => [t, t + 1, t + W, t + W + 1];
+const block4 = (t, v) => four(t).forEach(q => { block[q] = v; });
+function findFree(x, z, r) { let best = -1, bd = 1e9; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const a = Math.floor(x) + i, b = Math.floor(z) + j; if (a < 1 || b < 1 || a > W - 3 || b > D - 3) continue; const t = b * W + a, d = i * i + j * j; if (d < bd && four(t).every(q => free(q) && !urban[q]) && Math.abs(nodeH[t] - nodeH[t + W + 1]) < .8) { bd = d; best = t; } } return best; }
+function setUrban() { urban.fill(0); for (const c of G.cities) { const r = cityR(c), R = Math.ceil(r); for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { const x = c.x + i, z = c.z + j; if (!inside(x, z)) continue; const t = tileAt(x, z); if (Math.hypot(i, j) <= r + (hash(x, z, 8) - .5) * .6 && kind[t] === LAND && !river[t] && !block[t]) urban[t] = c.id + 1; } } }
+
+// ---------- Geld ----------
+function pay(o, v, cat, cargo) { if (!o) return; const c = G.co[o], f = c.fin[c.fin.length - 1]; c.money += v; if (cargo) f.inc[cargo] = (f.inc[cargo] || 0) + v; else f[cat] += v; if (o === ME) EV.money(v, cat); }
+function value(o) { const c = G.co[o]; let v = c.money - c.loan; for (const s of G.stations) if (s.o === o) v += MODES[s.m].cost * s.lv * .5; for (const q of G.veh) if (q.o === o) v += vehValue(q); let r = 0; for (let t = 0; t < N; t++) { if (rail[t] && railO[t] === o) r += 3500; if (road[t] && roadO[t] === o) r += 1300; } return v + r; }
+const vehPrice = (m, w) => m.p + (m.m === 'rail' ? w.length * 12000 : 0);
+const vehValue = v => vehPrice(model(v.md), v.w) * Math.max(.08, .8 - (G.day - v.born) / 365 / 28);
+
+// ---------- Bauen ----------
+const COST = {rail: 6500, road: 2600};
+const gA = new Float32Array(N), pA = new Int32Array(N), dA = new Int8Array(N);
+function planTrack(k, a, b, o) {
+  const net = k === 'rail' ? rail : road, base = COST[k], ok = t => { if (kind[t] !== LAND) return false; const s = stAt.get(t); if (s) return s.m === k; return !block[t]; };
+  if (a === b || !ok(a) || !ok(b)) return null;
+  gA.fill(1e12); pA.fill(-1); dA.fill(-1); const q = new Heap(); gA[a] = 0; q.push(0, a); const shut = new Uint8Array(N);
+  while (q.size) { const t = q.pop(); if (shut[t]) continue; shut[t] = 1; if (t === b) break;
+    for (let d = 0; d < 8; d++) { const s = step(t, d); if (s < 0 || shut[s] || !ok(s)) continue; let w;
+      const tn = dA[t] < 0 ? 0 : turn(dA[t], d); if (tn > 2) continue;
+      const dh = Math.abs(nodeH[s] - nodeH[t]); if (k === 'rail' && dh > 1.3) continue;
+      if (net[t] >> d & 1) w = base * .25 * DL[d]; else w = stepCost(k, t, s, d) * (urban[s] ? 1.1 : 1) + dh * base * 2;
+      w += tn * base * (tn > 1 ? 1.2 : .12);
+      const g = gA[t] + w; if (g < gA[s]) { gA[s] = g; pA[s] = t; dA[s] = d; q.push(g + octile(s, b) * base * .6, s); } } }
+  if (pA[b] < 0) return null;
+  const tiles = []; for (let t = b; t >= 0; t = pA[t]) tiles.push(t); tiles.reverse();
+  let cost = 0, len = 0, bridges = 0; for (let i = 0; i + 1 < tiles.length; i++) { const d = dA[tiles[i + 1]]; if (!(net[tiles[i]] >> d & 1)) { cost += stepCost(k, tiles[i], tiles[i + 1], d); len++; if (river[tiles[i + 1]]) bridges++; } }
+  return {k, tiles, cost: Math.round(cost), len, bridges, dirs: tiles.slice(1).map(t => dA[t])};
+}
+function stepCost(k, t, s, d) { const b = COST[k]; let c = b * DL[d] + Math.abs(nodeH[s] - nodeH[t]) * b * 3;
+  if (river[s]) c += b * 6; else if (d & 1 && river[step(t, (d + 7) % 8)] && river[step(t, (d + 1) % 8)]) c += b * 6;
+  if (urban[s]) c += k === 'rail' ? 15000 : 1500; if (forest[s]) c += 900; return c; }
+function applyTrack(k, p, o) { const net = k === 'rail' ? rail : road, own = k === 'rail' ? railO : roadO, ch = [];
+  for (let i = 0; i + 1 < p.tiles.length; i++) { const a = p.tiles[i], b = p.tiles[i + 1], d = p.dirs[i], e = (d + 4) % 8; if (net[a] >> d & 1) continue; if (!net[a]) own[a] = o; net[a] |= 1 << d; if (!net[b]) own[b] = o; net[b] |= 1 << e; ch.push([a, d], [b, e]); }
+  netChanged(p.tiles); return ch; }
+function netChanged(tiles) { netVer++; routes.clear(); EV.tiles(tiles); }
+function undoTrack(k, ch) { const net = k === 'rail' ? rail : road; for (const [t, d] of ch) net[t] &= ~(1 << d); netChanged(ch.map(c => c[0])); fixPaths(); }
+function removeAt(t, o) {
+  let s = stAt.get(t); if (!s && block[t] >= 5000) s = station(block[t] - 5000);
+  if (s) { if (s.o !== o) return 'Diese Station gehört der Konkurrenz.'; if (G.lines.some(l => l.stops.some(q => q.s === s.id))) return 'Diese Station wird noch von einer Linie angefahren.'; dropStation(s); pay(o, -2000, 'build'); return ''; }
+  let did = false; for (const [k, net, own] of [['rail', rail, railO], ['road', road, roadO]]) { if (!net[t] || own[t] !== o) continue; const ch = [t]; for (let d = 0; d < 8; d++) if (net[t] >> d & 1) { const n = step(t, d); net[n] &= ~(1 << ((d + 4) % 8)); ch.push(n); } net[t] = 0; did = true; pay(o, -500, 'build'); netChanged(ch); }
+  if (did) { fixPaths(); return ''; } return 'Hier steht nichts, was dir gehört.';
+}
+function dropStation(s) { G.stations.splice(G.stations.indexOf(s), 1); stAt.delete(s.t); if (s.m === 'air') block4(s.t, 0); else if (s.m === 'water') block[s.t] = 0; EV.stations(); }
+function stationCheck(m, t, o) {
+  if (t < 0 || kind[t] !== LAND || river[t]) return 'Stationen brauchen festes Land in Deutschland.';
+  if (stAt.has(t) || block[t]) return 'Das Feld ist belegt.';
+  if (m === 'rail' && road[t] || m === 'road' && rail[t]) return 'Hier kreuzt schon ein anderer Verkehrsweg.';
+  if (m === 'water') { if (rail[t] || road[t]) return 'Das Feld ist belegt.'; if (dockOf(t) < 0) return 'Ein Hafen muss an schiffbarem Wasser liegen.'; }
+  if (m === 'air' && (tx(t) > W - 3 || !four(t).every(free) || Math.max(...four(t).map(q => nodeH[q])) - Math.min(...four(t).map(q => nodeH[q])) > .5)) return 'Ein Flughafen braucht 2 × 2 freie, ebene Felder.';
+  return '';
+}
+const wet = t => t >= 0 && (kind[t] === SEA || river[t] === 1);
+const dockOf = t => { for (const d of [0, 2, 4, 6, 1, 3, 5, 7]) { const s = step(t, d); if (wet(s)) return s; } return -1; };
+function covers(s) { const r = MODES[s.m].rad, x = tx(s.t) + .5, z = tz(s.t) + .5; return {c: G.cities.filter(c => Math.hypot(c.x - x, c.z - z) <= r + cityR(c) * .8), i: G.inds.filter(i => Math.hypot(i.x - x, i.z - z) <= r + .9)}; }
+function addStation(m, t, o) {
+  const s = {id: G.uid++, m, t, o, lv: 1, wait: {}, rate: {}, last: {}, act: {}}; if (m === 'water') s.dock = dockOf(t);
+  const cv = covers(s), city = G.cities.slice().sort((a, b) => Math.hypot(a.x - tx(t), a.z - tz(t)) - Math.hypot(b.x - tx(t), b.z - tz(t)))[0], base = !cv.c.length && cv.i.length ? cv.i[0].n : city.n;
+  const suf = {rail: [' Hbf', ' Nord', ' Süd', ' West', ' Ost'], road: [' ZOB', ' Markt', ' Tor', ' Ring', ' Allee'], water: [' Hafen', ' Kai', ' Mole'], air: [' Flughafen', ' Airport Süd']}[m];
+  s.n = base + (suf.find(q => !G.stations.some(p => p.n === base + q)) || ' ' + s.id);
+  G.stations.push(s); stAt.set(t, s); if (m === 'air') block4(t, 5000 + s.id); if (m === 'water') block[t] = 5000 + s.id;
+  pay(o, -MODES[m].cost, 'build'); EV.tiles(m === 'air' ? four(t) : [t]); EV.stations(); return s;
+}
+const accepts = (s, c) => { const v = covers(s); return CITY_WANTS.includes(c) && v.c.length > 0 || v.i.some(i => (INDUSTRY[i.k].in || []).includes(c)); };
+const offers = s => { const v = covers(s), r = new Set(); if (v.c.length) { r.add('pax'); r.add('post'); } v.i.forEach(i => (INDUSTRY[i.k].out || []).forEach(c => r.add(c))); return [...r]; };
+function lineCargo(l) { const st = l.stops.map(q => station(q.s)), r = []; for (const c in CARGO) if (st.some(a => offers(a).includes(c) && st.some(b => b !== a && accepts(b, c)))) r.push(c); return r; }
+
+// ---------- Routen ----------
+function route(m, a, b) { const key = m + a + '-' + b; if (routes.has(key)) return routes.get(key); const r = m === 'air' ? airPath(a, b) : mkPath(m, m === 'water' ? waterTiles(a, b) : netTiles(m, a, b)); routes.set(key, r); return r; }
+function netTiles(m, a, b) { const net = m === 'rail' ? rail : road, g = new Map(), par = new Map(), q = new Heap(), done = new Set();
+  g.set(a * 9 + 8, 0); q.push(0, a * 9 + 8);
+  while (q.size) { const k = q.pop(); if (done.has(k)) continue; done.add(k); const t = (k / 9) | 0, pd = k % 9; if (t === b) { const r = []; let c = k; while (c !== undefined) { r.push((c / 9) | 0); c = par.get(c); } return r.reverse(); }
+    for (let d = 0; d < 8; d++) { if (!(net[t] >> d & 1)) continue; if (pd < 8 && turn(pd, d) > (m === 'rail' ? 2 : 3)) continue; const s = step(t, d), n = s * 9 + d, c = g.get(k) + DL[d]; if (c < (g.has(n) ? g.get(n) : 1e9)) { g.set(n, c); par.set(n, k); q.push(c + octile(s, b), n); } } }
+  return null; }
+function waterTiles(a, b) { gA.fill(1e9); pA.fill(-1); const q = new Heap(); gA[a] = 0; q.push(0, a);
+  while (q.size) { const t = q.pop(); if (t === b) { const r = []; for (let c = b; c >= 0; c = pA[c]) r.push(c); return r.reverse(); } for (let d = 0; d < 8; d++) { const s = step(t, d); if (!wet(s)) continue; const g = gA[t] + DL[d]; if (g < gA[s] - 1e-4) { gA[s] = g; pA[s] = t; q.push(g + octile(s, b), s); } } } return null; }
+const waterPos = t => river[t] ? [rivX[t], rivY[t], rivZ[t]] : [tx(t) + .5, Math.max(0, rivY[t]), tz(t) + .5];
+const netPos = t => [tx(t) + .5, nodeH[t], tz(t) + .5];
+function trackY(x, z, y, nx, nz, w) { return Math.max(y, H(x, z), H(x + nx * w, z + nz * w), H(x - nx * w, z - nz * w)) + .035; }
+function mkPath(m, tiles) { if (!tiles || tiles.length < 2) return null; const P = tiles.map(m === 'water' ? waterPos : netPos), n = P.length, out = [P[0]], at = [0], mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+  for (let i = 1; i < n - 1; i++) { const a = mid(P[i - 1], P[i]), b = mid(P[i], P[i + 1]), c = P[i]; for (let s = 0; s < 6; s++) { const f = s / 6, u = 1 - f; if (s === 3) at.push(out.length); out.push([0, 1, 2].map(q => u * u * a[q] + 2 * u * f * c[q] + f * f * b[q])); } }
+  if (n > 1) { out.push(mid(P[n - 2], P[n - 1])); at.push(out.length); out.push(P[n - 1]); }
+  if (m !== 'water') for (let i = 0; i < out.length; i++) { const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1; out[i] = [out[i][0], trackY(out[i][0], out[i][2], out[i][1], -(b[2] - a[2]) / l, (b[0] - a[0]) / l, .2), out[i][2]]; }
+  return seal(out, tiles, at); }
+function seal(p, tiles, at) { const s = new Float32Array(p.length); for (let i = 1; i < p.length; i++) s[i] = s[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][2] - p[i - 1][2]); return {p, s, len: s[p.length - 1], tiles, nd: at.map(i => s[i])}; }
+function airPath(a, b) { const A = [tx(a) + 1, tz(a) + 1], B = [tx(b) + 1, tz(b) + 1], L = Math.hypot(B[0] - A[0], B[1] - A[1]), p = [], n = Math.ceil(L * 2), c = Math.min(7, 2 + L * .12), ya = nodeH[a] + .08, yb = nodeH[b] + .08;
+  for (let i = 0; i <= n; i++) { const f = i / n, s = f * L, y = mix(ya, yb, f) + c * smooth(.6, Math.min(12, L * .45), s) * smooth(.6, Math.min(12, L * .45), L - s); p.push([mix(A[0], B[0], f), y, mix(A[1], B[1], f)]); } return seal(p, null, []); }
+const endpoint = s => s.m === 'water' ? s.dock : s.t;
+function at(path, d, o) { const s = path.s; d = clamp(d, 0, path.len); let a = 0, b = s.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (s[m] <= d) a = m; else b = m; } const f = (d - s[a]) / (s[b] - s[a] || 1), p = path.p[a], q = path.p[b]; o[0] = mix(p[0], q[0], f); o[1] = mix(p[1], q[1], f); o[2] = mix(p[2], q[2], f); return o; }
+
+// ---------- Linien und Fahrzeuge ----------
+const LCOL = ['#d8232a','#1f6fc4','#e59a00','#7a3fa8','#148a5b','#c2407f','#4c5b66','#0c93a8','#8a5a24'];
+function addLine(m, stops, o) { const n = G.lines.filter(l => l.o === o).length, l = {id: G.uid++, o, m, stops: stops.map(s => ({s, full: 0})), col: o === AI ? G.co[AI].col : LCOL[n % LCOL.length]}; l.n = (o === AI ? 'NW ' : {rail: 'R ', road: 'B ', water: 'S ', air: 'F '}[m]) + (n + 1); G.lines.push(l); return l; }
+function setAct() { for (const s of G.stations) s.act = {}; for (const v of G.veh) for (const q of line(v.l).stops) for (const c of v.w) station(q.s).act[c] = 1; }
+const capOf = (v, c) => { const m = model(v.md); return v.w.reduce((n, w) => n + (w === c ? Math.round((UNIT[c] || 26) * (m.m === 'rail' ? 1 : m.cap)) : 0), 0); };
+const loadOf = v => { let n = 0; for (const c in v.c) n += v.c[c].n; return n; };
+function buyVeh(l, md, w) { const m = model(md); pay(l.o, -vehPrice(m, w), 'buy'); const v = {id: G.uid++, l: l.id, o: l.o, md, w: w.slice(), i: 0, st: 'load', at: l.stops[0].s, d: 0, k: 0, sp: 0, c: {}, tm: 0, py: 0, pl: 0, born: G.day, br: 0}; v.nr = G.veh.filter(q => q.l === l.id).length + 1; G.veh.push(v); setAct(); return v; }
+function sellVeh(v) { pay(v.o, vehValue(v), 'buy'); G.veh.splice(G.veh.indexOf(v), 1); setAct(); }
+function dropLine(l) { G.veh.filter(v => v.l === l.id).forEach(sellVeh); G.lines.splice(G.lines.indexOf(l), 1); }
+const trainLen = v => .38 + v.w.length * .32;
+function depart(v) { const l = line(v.l), a = station(v.at); let n = (v.i + 1) % l.stops.length; const b = station(l.stops[n].s), p = a && b && route(l.m, endpoint(a), endpoint(b));
+  if (!p) { if (v.st !== 'lost' && v.o === ME) EV.news(`${l.n}: Kein Weg von ${a.n} nach ${b.n}.`, 1, a.t); v.st = 'lost'; v.tm = 0; return; }
+  if (l.m === 'rail') { const k = ekey(p, 0); if (occ.has(k) && occ.get(k) !== v.id) { v.st = 'hold'; return; } occ.set(k, v.id); }
+  v.i = n; v.path = p; v.d = 0; v.k = 0; v.sp = 0; v.st = 'move'; v.from = v.at; v.at = 0; }
+const ekey = (p, k) => p.tiles[k] * N + p.tiles[k + 1];
+function fixPaths() { for (const v of G.veh) { const l = line(v.l); if (l.m !== 'rail' && l.m !== 'road' || v.st !== 'move') continue; const net = l.m === 'rail' ? rail : road, T = v.path.tiles; let bad = false;
+  for (let i = v.k; i + 1 < T.length && !bad; i++) { const a = T[i], b = T[i + 1]; let ok = false; for (let d = 0; d < 8; d++) if (net[a] >> d & 1 && step(a, d) === b) ok = true; bad = !ok; }
+  if (bad) { const p = route(l.m, T[v.k], endpoint(station(l.stops[v.i].s))); if (p) { v.path = p; v.d = 0; v.k = 0; } else { v.at = v.from; v.i = (v.i + l.stops.length - 1) % l.stops.length; v.st = 'lost'; v.tm = 0; } } } }
+function occupy() { occ.clear(); for (const v of G.veh) if (v.st === 'move' && v.path.tiles && model(v.md).m === 'rail') { const nd = v.path.nd, tail = v.d - trainLen(v); for (let k = v.k; k >= 0 && nd[k + 1] > tail; k--) if (k + 1 < nd.length) occ.set(ekey(v.path, k), v.id); } }
+function moveVeh(v, dt) { const m = model(v.md), l = line(v.l);
+  if (v.st === 'load') return loading(v, l, dt);
+  if (v.st === 'hold') return depart(v);
+  if (v.st === 'lost') { v.tm += dt; if (v.tm > 4) depart(v); return; }
+  if (v.br > 0) { v.br -= dt; v.sp = 0; return; }
+  const age = (G.day - v.born) / 365; if (Math.random() < dt * (.0006 + age * age * .000025)) { v.br = 2.5; return; }
+  const max = m.v / SPEED; v.sp = Math.min(max, v.sp + dt * max * .9); let nd = v.d + v.sp * dt; const p = v.path;
+  if (m.m === 'rail') { let k = v.k; while (k + 2 < p.nd.length && nd >= p.nd[k + 1]) { const e = ekey(p, k + 1), w = occ.get(e); if (w !== undefined && w !== v.id) { nd = p.nd[k + 1] - .001; v.sp = 0; break; } occ.set(e, v.id); k++; } v.k = k; }
+  else if (p.nd.length) while (v.k + 2 < p.nd.length && nd >= p.nd[v.k + 1]) v.k++;
+  v.d = Math.min(nd, p.len);
+  if (v.d >= p.len) { const s = station(l.stops[v.i].s), busy = G.veh.reduce((n, q) => n + (q.at === s.id && q.st !== 'move' ? 1 : 0), 0); if (busy < s.lv * 2 + (m.m === 'road' ? 4 : 0)) { v.st = 'load'; v.at = s.id; v.tm = 0; unload(v, s); } else v.sp = 0; }
+}
+function unload(v, s) { let sum = 0; for (const c in v.c) { const q = v.c[c]; if (q.n < 1 || q.s === s.id || !accepts(s, c)) continue; const a = station(q.s) || s, d = Math.hypot(tx(a.t) - tx(s.t), tz(a.t) - tz(s.t)); if (d < 3) continue;
+    const days = G.day - q.day, f = clamp(1.3 - .3 * CARGO[c].s * days / (d / 2.1), .3, 1.25), e = q.n * d * CARGO[c].rate * f; pay(v.o, e, 0, c); sum += e; deliver(s, c, q.n, v.o); delete v.c[c]; }
+  if (sum) { v.py += sum; if (v.o === ME) EV.money(sum, 'inc', s.t); } }
+function deliver(s, c, n, o) { const cv = covers(s); if (o === ME) { if (c === 'pax') G.stats.pax += n; else G.stats.cargo += n; }
+  const plants = cv.i.filter(i => (INDUSTRY[i.k].in || []).includes(c)); if (plants.length) plants.forEach(i => { i.stock[c] = (i.stock[c] || 0) + n / plants.length; });
+  else cv.c.forEach(k => { k.got[c] = (k.got[c] || 0) + n / cv.c.length; });
+  if (o === ME) for (const k of G.contracts) if (k.c === c && (k.city !== undefined ? cv.c.some(q => q.id === k.city) : cv.i.some(q => q.id === k.ind))) { k.got += n; if (k.got >= k.n) { pay(ME, k.pay, 'other'); EV.news(`Auftrag erfüllt: ${euro(k.pay)} Prämie für ${CARGO[c].n}.`, 2, s.t); G.contracts.splice(G.contracts.indexOf(k), 1); G.done.contract = 1; break; } } }
+function loading(v, l, dt) { const s = station(v.at); v.tm += dt; let full = true; const can = new Set(v.w), rate = dt * 45 * (1 + s.lv * .4) * (l.m === 'water' || l.m === 'air' ? 4 : 1);
+  for (const c of can) { const cap = capOf(v, c), have = v.c[c] ? v.c[c].n : 0; if (have >= cap) continue; full = false; s.last[c] = G.day;
+    if (v.tm < .8 || !offers(s).includes(c) || !l.stops.some(q => q.s !== s.id && accepts(station(q.s), c))) continue;
+    const n = Math.min(cap - have, s.wait[c] || 0, rate); if (n > 0) { s.wait[c] -= n; if (!v.c[c]) v.c[c] = {n: 0, s: s.id, day: G.day}; v.c[c].n += n; v.c[c].day = Math.max(v.c[c].day, G.day - 5); } }
+  const stop = l.stops[v.i] || l.stops[0]; if (full && v.tm > 1 || v.tm > (stop.full ? 60 : 5)) { if (l.stops.length < 2) return; depart(v); } }
+
+// ---------- Tages-, Monats- und Jahreslauf ----------
+function tick(dt) { const d0 = Math.floor(G.day), m0 = dateOf(G.day).getUTCMonth(), y0 = yearNow(); G.day += dt; occupy(); for (const v of G.veh.slice()) moveVeh(v, dt);
+  if (Math.floor(G.day) !== d0) daily(); if (dateOf(G.day).getUTCMonth() !== m0) monthly(); if (yearNow() !== y0) yearly(); }
+function supply(src, c, perDay) { const st = G.stations.filter(s => s.act[c] && (src.k ? s._i : s._c).includes(src.id)); src.made += perDay; if (!st.length) return; const sum = st.reduce((n, s) => n + (s.rate[c] || .4), 0), top = Math.max(...st.map(s => s.rate[c] || .4));
+  for (const s of st) { const n = perDay * top * (s.rate[c] || .4) / sum; s.wait[c] = (s.wait[c] || 0) + n; src.moved += n; } }
+function daily() { for (const s of G.stations) { const v = covers(s); s._c = v.c.map(q => q.id); s._i = v.i.map(q => q.id);
+    for (const c in s.act) { const w = G.day - (s.last[c] === undefined ? G.day - 15 : s.last[c]), tgt = clamp(.3 + (w < 8 ? .38 : w < 20 ? .24 : w < 45 ? .08 : 0) + s.lv * .06 + ((s.wait[c] || 0) < 250 ? .1 : 0), .1, 1); s.rate[c] = mix(s.rate[c] || .4, tgt, .04); const lim = 500 * s.lv * (.4 + s.rate[c]); if (s.wait[c] > lim) s.wait[c] = mix(s.wait[c], lim, .08); } }
+  for (const c of G.cities) { supply(c, 'pax', c.pop * .00135 / 30); supply(c, 'post', c.pop * .0003 / 30); }
+  for (const i of G.inds) { const d = INDUSTRY[i.k]; if (d.prod) supply(i, d.out[0], i.prod / 30); else if (d.out) { const n = Math.min(14, ...d.in.map(c => i.stock[c] || 0)); if (n > .01) { d.in.forEach(c => { i.stock[c] -= n; }); supply(i, d.out[0], n * d.k); } } else d.in.forEach(c => { i.stock[c] = (i.stock[c] || 0) * .97; }); } }
+function monthly() { let nr = [0, 0, 0], nw = [0, 0, 0]; for (let t = 0; t < N; t++) { if (rail[t]) nr[railO[t]]++; if (road[t]) nw[roadO[t]]++; }
+  for (const o of [ME, AI]) { if (o === AI && !G.rival) continue; const c = G.co[o]; pay(o, -(nr[o] * 130 + nw[o] * 60 + G.stations.reduce((n, s) => n + (s.o === o ? MODES[s.m].cost * .06 * s.lv : 0), 0)) / 12, 'infra'); pay(o, -c.loan * .04 / 12, 'int'); c.hist.push(Math.round(value(o))); if (c.hist.length > 600) c.hist.shift(); }
+  for (const v of G.veh) { const r = model(v.md).run / 12 * (1 + v.w.length * .06); pay(v.o, -r, 'run'); v.py -= r; }
+  let grew = false; for (const c of G.cities) { const kinds = CITY_WANTS.filter(k => c.got[k] > 0).length, r = .0002 + (kinds ? .0009 + kinds * .0007 : 0), a = cityR(c); c.pop *= 1 + r; c.srv = kinds; c.got = {}; if (cityR(c) - a > .002) grew = true; c.lm = c.made; c.lt = c.moved; c.made = c.moved = 0; }
+  for (const i of G.inds) { i.lm = i.made; i.lt = i.moved; const f = i.made ? i.moved / i.made : 0; i.made = i.moved = 0; if (i.prod && Math.random() < .06) { const u = Math.random() < .35 + f * .6, was = i.prod; i.prod = Math.round(clamp(i.prod * (u ? 1.18 : .88), 60, 900)); if (f > 0 && i.prod !== was) EV.news(`${INDUSTRY[i.k].n} ${i.n} ${u ? 'steigert' : 'senkt'} die Förderung auf ${i.prod} im Monat.`, u ? 2 : 0, i.t); } }
+  G.contracts = G.contracts.filter(k => { if (k.end > G.day) return true; if (k.got > 0) EV.news(`Auftrag für ${CARGO[k.c].n} ist abgelaufen.`, 1); return false; }); if (G.contracts.length < 4 && Math.random() < .4) newContract();
+  if (dateOf(G.day).getUTCMonth() % 6 === 0 && grew) { setUrban(); EV.cities(); }
+  milestones(); if (G.rival) aiMonth();
+  const me = G.co[ME]; if (me.money < 0) { G.debt++; if (G.debt === 1) EV.news('Dein Konto ist im Minus. Nimm Kredit auf oder verkaufe Fahrzeuge.', 1); if (G.debt >= 12) EV.over(); } else G.debt = 0; }
+function yearly() { const y = yearNow(); for (const c of G.co) if (c) { c.fin.push(mkFin(y)); if (c.fin.length > 12) c.fin.shift(); } for (const v of G.veh) { v.pl = v.py; v.py = 0; }
+  for (const m of MODELS) if (m.y === y) EV.news(`Neu im Handel: ${m.n}, ${m.v} km/h.`, 2);
+  for (const v of G.veh) if (Math.floor((G.day - v.born) / 365) >= 24) { if (v.o === AI || G.renew) { const cost = vehPrice(model(v.md), v.w) - vehValue(v); if (G.co[v.o].money > cost) { pay(v.o, -cost, 'buy'); v.born = G.day; } } else if (Math.floor((G.day - v.born) / 365) === 24) EV.news(`${line(v.l).n}: Fahrzeug ${v.nr} ist alt und fällt öfter aus.`, 1); } }
+function newContract() { for (let q = 0; q < 20; q++) { const cs = Object.keys(CARGO).filter(c => c !== 'post'), c = cs[Math.random() * cs.length | 0], k = {id: G.uid++, c, got: 0, end: G.day + 730 + Math.random() * 540}; let d;
+    if (CITY_WANTS.includes(c)) { const big = G.cities.filter(x => x.pop > 9e4); d = big[Math.random() * big.length | 0]; k.city = d.id; } else { const p = G.inds.filter(i => (INDUSTRY[i.k].in || []).includes(c)); d = p[Math.random() * p.length | 0]; k.ind = d.id; }
+    if (G.contracts.some(x => x.c === c)) continue; k.n = (c === 'pax' ? 1500 : 500) + Math.round(Math.random() * 10) * 100; k.pay = Math.round(k.n * CARGO[c].rate * (c === 'pax' ? 55 : 130) / 1000) * 1000; G.contracts.push(k); if (G.day > 1) EV.news(`Neuer Auftrag: ${num(k.n)} ${CARGO[c].n} nach ${d.n}.`, 0); return; } }
+const GOALS = [['first', 'Erste Linie in Betrieb', 50000, () => G.veh.some(v => v.o === ME)], ['pax', '25.000 Fahrgäste befördert', 150000, () => G.stats.pax >= 25000], ['contract', 'Ersten Auftrag erfüllt', 0, () => G.done.contract],
+  ['chain', 'Autos aus deutschem Stahl geliefert', 300000, () => (G.co[ME].fin.some(f => f.inc.auto > 0))], ['ten', 'Zehn Städte angeschlossen', 400000, () => { const s = new Set(); for (const q of G.stations) if (q.o === ME) (q._c || []).forEach(c => s.add(c)); return s.size >= 10; }],
+  ['ns', 'Hamburg und München auf der Schiene verbunden', 600000, () => { const f = n => G.stations.filter(s => s.o === ME && s.m === 'rail' && covers(s).c.some(c => c.n === n)); return f('Hamburg').some(a => f('München').some(b => route('rail', a.t, b.t))); }],
+  ['val', '25 Mio. € Unternehmenswert', 0, () => value(ME) >= 25e6]];
+function milestones() { G.goal = G.goal || {}; for (const [id, n, p, f] of GOALS) if (!G.goal[id] && f()) { G.goal[id] = Math.floor(G.day) + 1; if (p) pay(ME, p, 'other'); EV.news(`Meilenstein: ${n}${p ? ', ' + euro(p) + ' Prämie' : ''}.`, 2); } }
+
+// ---------- Konkurrenz ----------
+function best(m, c) { const y = yearNow(), l = MODELS.filter(q => q.m === m && q.y <= y && (!q.only || q.only.includes(c))); return l[l.length - 1]; }
+function spot(x, z, m, o, r) { let b = -1, bd = 1e9; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { if (!inside(x + i, z + j)) continue; const t = tileAt(x + i, z + j), d = Math.abs(Math.hypot(i, j) - 1.6) + Math.random() * .5; if (d < bd && !stationCheck(m, t, o) && free(t)) { bd = d; b = t; } } return b; }
+function aiMonth() { const c = G.co[AI]; const mine = G.veh.filter(v => v.o === AI);
+  for (const l of G.lines.filter(l => l.o === AI)) { const vs = mine.filter(v => v.l === l.id), p = vs.reduce((n, v) => n + v.pl, 0); if (vs.length && p / vs.length > 40000 && vs.length < 5 && c.money > 600000 && Math.random() < .15) buyVeh(l, vs[0].md, vs[0].w); }
+  if (c.money < 450000 || Math.random() > .3) return;
+  for (let q = 0; q < 12; q++) { let a, b, g; if (Math.random() < .5) { const x = G.cities.filter(k => k.pop > 15e4); a = x[Math.random() * x.length | 0]; b = x[Math.random() * x.length | 0]; g = 'pax'; } else { const src = G.inds.filter(i => i.prod); a = src[Math.random() * src.length | 0]; g = INDUSTRY[a.k].out[0]; const dst = G.inds.filter(i => (INDUSTRY[i.k].in || []).includes(g)); b = dst[Math.random() * dst.length | 0]; }
+    const d = Math.hypot(a.x - b.x, a.z - b.z); if (a === b || d < 14 || d > 48) continue; const m = d < 22 && Math.random() < .4 ? 'road' : 'rail', s1 = spot(a.x, a.z, m, AI, 3), s2 = spot(b.x, b.z, m, AI, 3); if (s1 < 0 || s2 < 0) continue; const p = planTrack(m, s1, s2, AI); if (!p || p.cost > c.money * .65) continue;
+    pay(AI, -p.cost, 'build'); applyTrack(m, p, AI); const A = addStation(m, s1, AI), B = addStation(m, s2, AI), l = addLine(m, [A.id, B.id], AI), md = best(m, g), w = m === 'rail' ? Array(Math.min(md.max, 5)).fill(g) : [g]; if (g !== 'pax') l.stops[0].full = 1; for (let i = 0; i < (m === 'road' ? 3 : 1); i++) buyVeh(l, md.id, w); EV.news(`${c.n} eröffnet ${A.n} – ${B.n}.`, 0, s1); return; } }
+
+// ---------- Speichern ----------
+const pack = a => { const r = []; for (let t = 0; t < N; t++) if (a[t]) r.push(t, a[t]); return r; }, unpack = (a, r) => { a.fill(0); for (let i = 0; i < r.length; i += 2) a[r[i]] = r[i + 1]; };
+function saveObj() { return {...G, veh: G.veh.map(v => ({...v, path: undefined, pt: v.st === 'move' && v.path.tiles ? v.path.tiles[0] : -1})), net: [rail, road, railO, roadO].map(pack)}; }
+function loadObj(o) { o = JSON.parse(JSON.stringify(o)); const net = o.net; delete o.net; G = o; [rail, road, railO, roadO].forEach((a, i) => unpack(a, net[i])); block.fill(0); stAt = new Map(); setUrbanAfter();
+  for (const s of G.stations) { stAt.set(s.t, s); if (s.m === 'air') block4(s.t, 5000 + s.id); if (s.m === 'water') block[s.t] = 5000 + s.id; } netVer++; routes.clear();
+  for (const v of G.veh) { if (v.st !== 'move') continue; const l = line(v.l), b = station(l.stops[v.i].s), a = station(v.from); v.path = route(l.m, v.pt >= 0 ? v.pt : endpoint(a), endpoint(b)); if (!v.path) { v.st = 'lost'; v.at = v.from; v.tm = 0; v.i = (v.i + l.stops.length - 1) % l.stops.length; } else { v.d = Math.min(v.d, v.path.len); v.k = 0; while (v.k + 2 < v.path.nd.length && v.d >= v.path.nd[v.k + 1]) v.k++; } } }
+function setUrbanAfter() { for (const i of G.inds) block4(i.t, i.id + 1); setUrban(); }
