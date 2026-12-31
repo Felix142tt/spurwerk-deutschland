@@ -2,7 +2,7 @@
 
 Eine Transport- und Wirtschaftssimulation in 3D auf einer Deutschlandkarte. Du baust Schienen, Straßen, Straßenbahnen, Bahnhöfe, Häfen und Flughäfen, richtest Linien ein und versorgst Städte und Werke.
 
-Spurwerk ist ein eigenständiges Spiel mit eigenem Code und eigener Grafik. Alle 3D-Modelle entstehen im Browser aus Grundkörpern.
+Spurwerk ist ein eigenständiges Spiel mit eigenem Code und eigener Grafik. Alle 3D-Modelle, Baumbilder und Oberflächen (Fassaden, Dachziegel, Felder) entstehen beim Start im Browser; es gibt keine fremden Bilddateien.
 
 ## Starten
 
