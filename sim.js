@@ -23,7 +23,7 @@ function newGame(o) {
   quiet = true; setUrban();
   for (const [k, n, lo, la] of PLANTS) { const sp = findFree(px(lo), pz(la), 13); if (sp < 0) continue; const d = INDUSTRY[k], id = G.inds.length;
     G.inds.push({id, k, n, t: sp, x: tx(sp) + 1, z: tz(sp) + 1, prod: d.prod ? Math.round(d.prod * (.8 + hash(id, 3) * .5)) : 0, stock: {}, made: 0, moved: 0, lm: 0, lt: 0}); block4(sp, id + 1); }
-  growStreets(); outRoads(); for (const [a, b] of HIGHWAYS) { const f = n => { const c = G.cities.find(c => c.n === n); return landNear(tileAt(c.x, c.z)); }, p = planTrack('road', f(a), f(b), 0); if (p) applyTrack('road', p, 0); } joinStreets(); landRoads(); splitRoads(); villages(); quiet = false;
+  growStreets(); outRoads(); for (const [a, b] of HIGHWAYS) { const f = n => { const c = G.cities.find(c => c.n === n); return landNear(tileAt(c.x, c.z)); }, p = planTrack('road', f(a), f(b), 0); if (p) applyTrack('road', p, 0); } joinStreets(); landRoads(); { const old = []; for (let t = 0; t < N; t++) if (road[t]) old.push(t); splitRoads(); villages(old); } G.cut = 1; quiet = false;
   G.co[ME].fin = [mkFin(o.year)]; G.co[AI].fin = [mkFin(o.year)]; netVer++; routes.clear();
   for (let i = 0; i < 3; i++) newContract();
 }
@@ -65,17 +65,22 @@ function landRoads() { const C = G.cities, E = []; for (let i = 0; i < C.length;
   E.sort((a, b) => a[0] - b[0]); const at = c => { let r = -1, bd = 1e9; const t = tileAt(c.x, c.z); if (road[t] && !river[t]) return t; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (inside(c.x + i, c.z + j)) { const s = tileAt(c.x + i, c.z + j), d = i * i + j * j; if (road[s] && !river[s] && d < bd) { bd = d; r = s; } } return r < 0 ? landNear(t) : r; };
   for (const [, a, b] of E) { const p = planTrack('road', at(a), at(b), 0, 2); if (!p) continue; const fresh = p.tiles.filter(t => !road[t]); for (const t of fresh) lane[t] = 1; applyTrack('road', p, 0); } }
 // Zum Spielbeginn ist keine Stadt mit einer anderen verbunden: Jedes Straßenfeld gehört zur nächsten Stadt, an der Grenze entsteht eine Lücke
-function splitRoads() { const own = new Int16Array(N).fill(-1), clear = t => { for (let d = 0; d < 8; d++) if (road[t] >> d & 1) road[step(t, d)] &= ~(1 << (d + 4) % 8); road[t] = 0; lane[t] = 0; };
+function splitRoads() { const own = new Int16Array(N).fill(-1), clear = t => { if (roadO[t]) return; for (let d = 0; d < 8; d++) if (road[t] >> d & 1) road[step(t, d)] &= ~(1 << (d + 4) % 8); road[t] = 0; lane[t] = 0; };
   const spread = () => { own.fill(-1); const q = []; for (let t = 0; t < N; t++) if (road[t] && urban[t]) { own[t] = urban[t] - 1; q.push(t); } for (let i = 0; i < q.length; i++) for (let d = 0; d < 8; d++) if (road[q[i]] >> d & 1) { const s = step(q[i], d); if (own[s] < 0) { own[s] = own[q[i]]; q.push(s); } } };
-  spread(); const gap = new Set(); for (let t = 0; t < N; t++) for (let d = 0; d < 8; d++) if (road[t] >> d & 1) { const s = step(t, d); if (own[s] === own[t]) continue; road[t] &= ~(1 << d); road[s] &= ~(1 << (d + 4) % 8); for (const q of [t, s]) if (!urban[q]) { gap.add(q); for (let e = 0; e < 8; e++) if (road[q] >> e & 1) { const n = step(q, e); if (!urban[n]) gap.add(n); } } }
-  gap.forEach(clear); spread(); for (let t = 0; t < N; t++) if (road[t] && own[t] < 0) clear(t);
+  spread(); const gap = new Set(); for (let t = 0; t < N; t++) for (let d = 0; d < 8; d++) if (road[t] >> d & 1) { const s = step(t, d); if (own[s] === own[t] || roadO[t] || roadO[s]) continue; road[t] &= ~(1 << d); road[s] &= ~(1 << (d + 4) % 8); for (const q of [t, s]) if (!urban[q]) { gap.add(q); for (let e = 0; e < 8; e++) if (road[q] >> e & 1) { const n = step(q, e); if (!urban[n]) gap.add(n); } } }
+  gap.forEach(clear);
+  // Außerhalb der Stadt bleiben nur kurze Straßenstücke stehen
+  const far = new Uint8Array(N).fill(99), q = []; for (let t = 0; t < N; t++) if (road[t] && urban[t]) { far[t] = 0; q.push(t); } for (let i = 0; i < q.length; i++) for (let d = 0; d < 8; d++) if (road[q[i]] >> d & 1) { const s = step(q[i], d); if (far[s] === 99) { far[s] = far[q[i]] + 1; q.push(s); } } for (let t = 0; t < N; t++) if (road[t] && far[t] > OUT + 1) clear(t);
+  spread(); for (let t = 0; t < N; t++) if (road[t] && own[t] < 0) clear(t);
   // Keine halben Brücken und keine einzelnen Felder ohne Anschluss
-  for (let more = true; more;) { more = false; for (let t = 0; t < N; t++) { if (!road[t] && lane[t]) lane[t] = 0; if (road[t] && river[t] && !(road[t] & (road[t] - 1))) { clear(t); more = true; } } } }
-// Dörfer an den Landstraßen, mit einer kurzen Seitenstraße
-function villages() { const cand = [], put = []; for (let t = 0; t < N; t++) if (road[t] && !urban[t] && !river[t] && !block[t] && nodeH[t] < 2.6) cand.push([hash(t, 4, 33), t]);
-  cand.sort((a, b) => a[0] - b[0]); for (const [h, t] of cand) { const x = tx(t) + .5, z = tz(t) + .5; if (put.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < 30) || G.cities.some(c => Math.hypot(c.x - x, c.z - z) < cityR(c) + 2.4)) continue; put.push([x, z]); village[t] = 2;
+  for (let more = true; more;) { more = false; for (let t = 0; t < N; t++) { if (!road[t] && lane[t]) lane[t] = 0; if (road[t] && !roadO[t] && river[t] && !(road[t] & (road[t] - 1))) { clear(t); more = true; } } } }
+// Kurze Dorfstraße ohne Anschluss nach außen
+function villageStreet(t) { if (road[t]) return; const ok = s => s >= 0 && free(s) && !urban[s] && Math.abs(nodeH[s] - nodeH[t]) < .6; if (!ok(t)) return; const a = hash(t, 3, 35) < .5 ? 0 : 2; for (const d of [a, a + 4]) { const s = step(t, d); if (ok(s)) { road[t] |= 1 << d; road[s] |= 1 << (d + 4) % 8; lane[t] = lane[s] = 1; if (!village[s]) village[s] = 1; } } }
+// Dörfer entlang der alten Landstraßen, mit einer kurzen Seitenstraße
+function villages(old) { const cand = [], put = []; for (const t of old) if (!urban[t] && !river[t] && !block[t] && nodeH[t] < 2.6) cand.push([hash(t, 4, 33), t]);
+  cand.sort((a, b) => a[0] - b[0]); for (const [h, t] of cand) { const x = tx(t) + .5, z = tz(t) + .5; if (put.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < 30) || G.cities.some(c => Math.hypot(c.x - x, c.z - z) < cityR(c) + 2.4)) continue; put.push([x, z]); village[t] = 2; villageStreet(t);
     for (let d = 0; d < 8; d++) { const s = step(t, d); if (s >= 0 && kind[s] === LAND && !river[s] && !block[s] && !urban[s] && hash(s, d, 34) < (d & 1 ? .4 : .75)) village[s] = 1; }
-    const side = [0, 2, 4, 6].filter(d => { const s = step(t, d); return !(road[t] >> d & 1) && s >= 0 && free(s) && !urban[s] && Math.abs(nodeH[s] - nodeH[t]) < .5 && ![1, 7].some(e => road[t] >> (d + e) % 8 & 1); }); if (side.length) { const d = side[h * 9973 % side.length | 0], s = step(t, d); road[t] |= 1 << d; road[s] |= 1 << (d + 4) % 8; lane[s] = village[s] = 1; } } }
+    const side = !road[t] ? [] : [0, 2, 4, 6].filter(d => { const s = step(t, d); return !(road[t] >> d & 1) && s >= 0 && free(s) && !urban[s] && Math.abs(nodeH[s] - nodeH[t]) < .5 && ![1, 7].some(e => road[t] >> (d + e) % 8 & 1); }); if (side.length) { const d = side[h * 9973 % side.length | 0], s = step(t, d); road[t] |= 1 << d; road[s] |= 1 << (d + 4) % 8; lane[s] = village[s] = 1; } } }
 
 // Getrennte Stadtteile (etwa durch einen Fluss) mit dem Rest der Stadt verbinden
 function joinStreets() { const all = []; for (const c of G.cities) { for (let g = 0; g < 14; g++) { const R = Math.ceil(cityR(c)) + 1, own = []; for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (inside(c.x + i, c.z + j)) { const t = tileAt(c.x + i, c.z + j); if (urban[t] === c.id + 1 && road[t] && !stAt.has(t)) own.push(t); } if (!own.length) break;
@@ -275,6 +280,8 @@ function aiMonth() { const c = G.co[AI]; const mine = G.veh.filter(v => v.o === 
 const pack = a => { const r = []; for (let t = 0; t < N; t++) if (a[t]) r.push(t, a[t]); return r; }, unpack = (a, r) => { a.fill(0); for (let i = 0; i < r.length; i += 2) a[r[i]] = r[i + 1]; };
 function saveObj() { return {...G, veh: G.veh.map(v => ({...v, path: undefined, pt: v.st === 'move' && v.path.tiles ? v.path.tiles[0] : -1})), net: [rail, road, railO, roadO, tram, tramO, lane, village].map(pack)}; }
 function loadObj(o) { o = JSON.parse(JSON.stringify(o)); const net = o.net; delete o.net; G = o; if (!G.pv) { G.cities.forEach((c, i) => { c.n = CITIES[i][0]; c.pop = CITIES[i][3]; }); G.pv = 1; } [rail, road, railO, roadO, tram, tramO, lane, village].forEach((a, i) => unpack(a, net[i])); block.fill(0); stAt = new Map(); setUrbanAfter();
-  for (const s of G.stations) { for (const t of parts(s)) stAt.set(t, s); if (s.m === 'air') block4(s.t, 5000 + s.id); if (s.m === 'water') block[s.t] = 5000 + s.id; }  netVer++; routes.clear();
+  for (const s of G.stations) { for (const t of parts(s)) stAt.set(t, s); if (s.m === 'air') block4(s.t, 5000 + s.id); if (s.m === 'water') block[s.t] = 5000 + s.id; } cutOld(); netVer++; routes.clear();
   for (const v of G.veh) { if (v.st !== 'move') continue; const l = line(v.l), b = station(l.stops[v.i].s), a = station(v.from); v.path = route(l.m, v.pt >= 0 ? v.pt : endpoint(a), endpoint(b)); if (!v.path) { v.st = 'lost'; v.at = v.from; v.tm = 0; v.i = (v.i + l.stops.length - 1) % l.stops.length; } else { v.d = Math.min(v.d, v.path.len); v.k = 0; while (v.k + 2 < v.path.nd.length && v.d >= v.path.nd[v.k + 1]) v.k++; } } }
+// Spielstände aus der Zeit der verbundenen Städte: trennen, solange noch kein Straßenverkehr läuft
+function cutOld() { if (G.cut) return; if (!G.stations.some(s => s.m === 'road')) { quiet = true; splitRoads(); for (let t = 0; t < N; t++) if (village[t] > 1) villageStreet(t); quiet = false; } G.cut = 1; }
 function setUrbanAfter() { for (const i of G.inds) block4(i.t, i.id + 1); setUrban(); }
