@@ -1,5 +1,5 @@
-// Spurwerk – Gelände, Felder, Wegsuche. Ein Feld sind rund 4 km.
-const W = 180, D = 240, KS = W / 140, KM = 5 / KS, N = W * D, FW = W * 2 + 1, FD = D * 2 + 1;
+// Spurwerk – Gelände, Felder, Wegsuche. Ein Feld sind rund 3 km.
+const W = 240, D = 320, KS = W / 140, KM = 5 / KS, N = W * D, FW = W * 2 + 1, FD = D * 2 + 1;
 const DX = [1,1,0,-1,-1,-1,0,1], DZ = [0,1,1,1,0,-1,-1,-1], DL = [1,Math.SQRT2,1,Math.SQRT2,1,Math.SQRT2,1,Math.SQRT2];
 const LAND = 0, SEA = 1, FOREIGN = 2;
 const px = lon => (lon - 5.5) * 14 * KS, pz = lat => (55.2 - lat) * 22.24 * KS;
@@ -47,7 +47,7 @@ function genWorld() {
   for (const l of LAKES) { const q = [l[0], l[1], l[2] * KS, l[3] * KS, l[4]], x = px(q[0]), z = pz(q[1]), r = q[4] * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); let y = 9;
     for (let a = 0; a < 6.28; a += .3) { const u = Math.cos(a) * q[2], v = Math.sin(a) * q[3]; y = Math.min(y, H(x + u * c - v * s, z + u * s + v * c)); }
     y = Math.max(.1, y); lakes.push({x, z, rx: q[2], rz: q[3], r, y});
-    for (let j = Math.max(0, (z - 9) * 2 | 0); j < Math.min(FD, (z + 9) * 2); j++) for (let i = Math.max(0, (x - 9) * 2 | 0); i < Math.min(FW, (x + 9) * 2); i++) {
+    for (let j = Math.max(0, (z - 13) * 2 | 0); j < Math.min(FD, (z + 13) * 2); j++) for (let i = Math.max(0, (x - 13) * 2 | 0); i < Math.min(FW, (x + 13) * 2); i++) {
       const a = i / 2 - x, b = j / 2 - z, u = (a * c + b * s) / q[2], v = (-a * s + b * c) / q[3], d = Math.max(0, (Math.hypot(u, v) - .95)) * Math.min(q[2], q[3]) + .3, k = j * FW + i; if (d < near[k]) { near[k] = d; lev[k] = y; }
       if (i & 1 && j & 1 && u * u + v * v < .9) { const t = tileAt(i / 2, j / 2); kind[t] = SEA; rivY[t] = y; } }
   }

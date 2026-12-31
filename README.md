@@ -20,6 +20,7 @@ Mit GitHub Pages läuft es auch direkt online: Settings → Pages → Branch `ma
 | Werkzeug wählen | 1 bis 9 und 0 |
 | Abreißen | X |
 | Abbrechen | Esc |
+| Musik an oder aus | M |
 | Pause | Leertaste |
 
 ## Aufbau
@@ -30,6 +31,7 @@ Mit GitHub Pages läuft es auch direkt online: Settings → Pages → Branch `ma
 | `world.js` | Gelände, Flüsse, Hilfen für die Wegsuche |
 | `sim.js` | Bau, Linien, Fahrzeuge, Wirtschaft, Konkurrenz, Speichern |
 | `render.js` | 3D-Darstellung |
+| `music.js` | Hintergrundmusik: drei eigene Stücke, live im Browser erzeugt |
 | `ui.js` | Bedienung und Spielschleife |
 
 Spielstände liegen im lokalen Speicher des Browsers.

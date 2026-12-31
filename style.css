@@ -34,6 +34,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
 #tools svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #tools button:hover{background:var(--soft)}
 #tools button.on{background:var(--red);color:#fff}
+.vol{display:flex;align-items:center;gap:12px;min-height:44px}.vol input{flex:1;height:28px;accent-color:var(--red)}
 #mini{position:fixed;left:12px;bottom:12px;width:140px;height:187px;border-radius:6px;box-shadow:0 0 0 3px var(--blue),0 6px 18px #0005;cursor:pointer;background:#2f7fa3;z-index:3}
 #hint{position:fixed;left:50%;bottom:98px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:6px;padding:8px 14px;width:max-content;max-width:min(540px,calc(100vw - 24px));z-index:4;text-align:center}
 #hint .bad{color:#ffb3a8}#hint button[data-a=extend]{background:#d8232a;color:#fff;text-decoration:none;padding:6px 14px;border-radius:4px}
