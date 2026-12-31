@@ -218,20 +218,28 @@ function fixPaths() { for (const v of G.veh) { const l = line(v.l); if (!NET[l.m
   for (let i = v.k; i + 1 < T.length && !bad; i++) { const a = T[i], b = T[i + 1]; let ok = false; for (let d = 0; d < 8; d++) if (net[a] >> d & 1 && step(a, d) === b) ok = true; bad = !ok; }
   if (bad) { const p = route(l.m, T[v.k], endpoint(station(l.stops[v.i].s))); if (p) { v.path = p; v.d = 0; v.k = 0; } else { v.at = v.from; v.i = (v.i + l.stops.length - 1) % l.stops.length; v.st = 'lost'; v.tm = 0; } } } }
 function occupy() { occ.clear(); for (const v of G.veh) if (v.st === 'move' && v.path.tiles && model(v.md).m === 'rail') { const nd = v.path.nd, tail = v.d - trainLen(v); for (let k = v.k; k >= 0 && nd[k + 1] > tail; k--) if (k + 1 < nd.length) occ.set(ekey(v.path, k), v.id); } }
-function moveVeh(v, dt) { const m = model(v.md), l = line(v.l);
+// Ein Flug dauert bei normalem Tempo 2 bis 3 Minuten: weite Strecken länger, schnelle Flugzeuge kürzer
+const flightTime = (m, len) => clamp((130 + len * .25) * Math.pow(420 / m.v, .4), 120, 180);
+// Alle anderen brauchen zwischen zwei Städten ebenfalls 2 bis 3 Minuten; kurze Wege gehen schneller
+const FIRSTV = {rail: 95, road: 62, tram: 50, water: 42};
+function tripTime(m, len) { return m.m === 'air' ? flightTime(m, len) : Math.min(clamp((130 + len * .25) * Math.pow(FIRSTV[m.m] / m.v, .4), 110, 180), len / (m.v / SPEED * .12)); }
+// Um so viel länger dauert die Fahrt als bei voller Geschwindigkeit; die Einnahmen je Fahrt steigen entsprechend
+const calm = (m, len) => (tripTime(m, len) + 4) / (len / (m.v / SPEED) + 4);
+function moveVeh(v, dt) { const m = model(v.md), l = line(v.l), air = m.m === 'air';
   if (v.st === 'load') return loading(v, l, dt);
   if (v.st === 'hold') return depart(v);
   if (v.st === 'lost') { v.tm += dt; if (v.tm > 4) depart(v); return; }
   if (v.br > 0) { v.br -= dt; v.sp = 0; return; }
-  const age = (G.day - v.born) / 365; if (Math.random() < dt * (.0006 + age * age * .000025)) { v.br = 2.5; return; }
-  const max = m.v / SPEED * (m.m === 'road' && lane[v.path.tiles[v.k]] ? .65 : 1); v.sp = Math.min(max, v.sp + dt * max * .9); let nd = v.d + v.sp * dt; const p = v.path;
+  const age = (G.day - v.born) / 365; if (!air && Math.random() < dt * (.0006 + age * age * .000025)) { v.br = 2.5; return; }
+  const max = air ? v.path.len / (flightTime(m, v.path.len) - 2) : v.path.len / tripTime(m, v.path.len) * (m.m === 'road' && lane[v.path.tiles[v.k]] ? .8 : 1); v.sp = Math.min(max, v.sp + dt * max * (air ? .25 : .5)); let nd = v.d + v.sp * dt; const p = v.path;
   if (m.m === 'rail') { let k = v.k; while (k + 2 < p.nd.length && nd >= p.nd[k + 1]) { const e = ekey(p, k + 1), w = occ.get(e); if (w !== undefined && w !== v.id) { nd = p.nd[k + 1] - .001; v.sp = 0; break; } occ.set(e, v.id); k++; } v.k = k; }
   else if (p.nd.length) while (v.k + 2 < p.nd.length && nd >= p.nd[v.k + 1]) v.k++;
   v.d = Math.min(nd, p.len);
   if (v.d >= p.len) { const s = station(l.stops[v.i].s), busy = G.veh.reduce((n, q) => n + (q.at === s.id && q.st !== 'move' ? 1 : 0), 0); if (busy < slots(s)) { v.st = 'load'; v.at = s.id; v.tm = 0; unload(v, s); } else v.sp = 0; }
 }
 function unload(v, s) { let sum = 0; for (const c in v.c) { const q = v.c[c]; if (q.n < 1 || q.s === s.id || !accepts(s, c)) continue; const a = station(q.s) || s, d = Math.hypot(tx(a.t) - tx(s.t), tz(a.t) - tz(s.t)); const loc = s.m === 'tram'; if (d < (loc ? 1.5 : 3)) continue;
-    const L = loc ? Math.min(d, 10) + 4 : d, days = G.day - q.day, f = clamp(1.3 - .3 * CARGO[c].s * days / (L / 2.1), .3, 1.25), e = q.n * L * CARGO[c].rate * f; pay(v.o, e, 0, c); sum += e; deliver(s, c, q.n, v.o); delete v.c[c]; }
+    // Flugpreise: höher und mit Grundpreis, weil ein Flugzeug nur wenige Flüge im Jahr schafft
+    const air = s.m === 'air', L = loc ? Math.min(d, 10) + 4 : air ? (d + 60) * 3 : d, slow = air ? 1 : calm(model(v.md), Math.max(d, 2)), days = (G.day - q.day) / slow, f = air ? 1.1 : clamp(1.3 - .3 * CARGO[c].s * days / (L / 2.1), .3, 1.25), e = q.n * L * CARGO[c].rate * f * slow; pay(v.o, e, 0, c); sum += e; deliver(s, c, q.n, v.o); delete v.c[c]; }
   if (sum) { v.py += sum; if (v.o === ME) EV.money(sum, 'inc', s.t); } }
 function deliver(s, c, n, o) { const cv = covers(s); if (o === ME) { if (c === 'pax') G.stats.pax += n; else G.stats.cargo += n; }
   const plants = cv.i.filter(i => (INDUSTRY[i.k].in || []).includes(c)); if (plants.length) plants.forEach(i => { i.stock[c] = (i.stock[c] || 0) + n / plants.length; });
@@ -249,13 +257,13 @@ function tick(dt) { const d0 = Math.floor(G.day), m0 = dateOf(G.day).getUTCMonth
 function supply(src, c, perDay, local) { const st = G.stations.filter(s => s.act[c] && !local === (s.m !== 'tram') && (src.k ? s._i : s._c).includes(src.id)); if (!local || st.length) src.made += perDay; if (!st.length) return; const sum = st.reduce((n, s) => n + (s.rate[c] || .4), 0), top = Math.max(...st.map(s => s.rate[c] || .4));
   for (const s of st) { const n = perDay * top * (s.rate[c] || .4) / sum; s.wait[c] = (s.wait[c] || 0) + n; src.moved += n; } }
 function daily() { for (const s of G.stations) { const v = covers(s); s._c = v.c.map(q => q.id); s._i = v.i.map(q => q.id);
-    for (const c in s.act) { const w = G.day - (s.last[c] === undefined ? G.day - 15 : s.last[c]), tgt = clamp(.3 + (w < 8 ? .38 : w < 20 ? .24 : w < 45 ? .08 : 0) + size(s) * .06 + ((s.wait[c] || 0) < 250 ? .1 : 0), .1, 1); s.rate[c] = mix(s.rate[c] || .4, tgt, .04); const lim = 500 * size(s) * (.4 + s.rate[c]); if (s.wait[c] > lim) s.wait[c] = mix(s.wait[c], lim, .08); } }
+    for (const c in s.act) { const w = G.day - (s.last[c] === undefined ? G.day - 15 : s.last[c]), tgt = clamp(.3 + (w < 60 ? .38 : w < 150 ? .24 : w < 330 ? .08 : 0) + size(s) * .06 + ((s.wait[c] || 0) < 250 ? .1 : 0), .1, 1); s.rate[c] = mix(s.rate[c] || .4, tgt, .04); const lim = 500 * size(s) * (.4 + s.rate[c]); if (s.wait[c] > lim) s.wait[c] = mix(s.wait[c], lim, .08); } }
   for (const c of G.cities) { supply(c, 'pax', c.pop * .00135 / 30); supply(c, 'post', c.pop * .0003 / 30); supply(c, 'pax', c.pop * .0011 / 30, 1); }
   for (const i of G.inds) { const d = INDUSTRY[i.k]; if (d.prod) supply(i, d.out[0], i.prod / 30); else if (d.out) { const n = Math.min(14, ...d.in.map(c => i.stock[c] || 0)); if (n > .01) { d.in.forEach(c => { i.stock[c] -= n; }); supply(i, d.out[0], n * d.k); } } else d.in.forEach(c => { i.stock[c] = (i.stock[c] || 0) * .97; }); } }
 function monthly() { let nr = [0, 0, 0], nw = [0, 0, 0]; for (let t = 0; t < N; t++) { if (rail[t]) nr[railO[t]]++; if (road[t]) nw[roadO[t]]++; if (tram[t]) nw[tramO[t]]++; }
   for (const o of [ME, AI]) { if (o === AI && !G.rival) continue; const c = G.co[o]; pay(o, -(nr[o] * 130 + nw[o] * 60 + G.stations.reduce((n, s) => n + (s.o === o ? MODES[s.m].cost * .06 * s.lv + (plats(s) - 1) * PLATFORM * .06 : 0), 0)) / 12, 'infra'); pay(o, -c.loan * .04 / 12, 'int'); c.hist.push(Math.round(value(o))); if (c.hist.length > 600) c.hist.shift(); }
   for (const v of G.veh) { const r = model(v.md).run / 12 * (1 + v.w.length * .06); pay(v.o, -r, 'run'); v.py -= r; }
-  let grew = false; for (const c of G.cities) { const kinds = CITY_WANTS.filter(k => c.got[k] > 0).length, r = kinds ? .0003 + kinds * .0002 : 0, a = cityR(c); c.pop *= 1 + r; c.srv = kinds; c.got = {}; if (cityR(c) - a > .002) grew = true; c.lm = c.made; c.lt = c.moved; c.made = c.moved = 0; }
+  let grew = false; for (const c of G.cities) { const kinds = CITY_WANTS.filter(k => c.got[k] > 0).length, r = kinds ? .0003 + kinds * .0002 : 0, a = cityR(c); c.pop *= 1 + r; c.srv = kinds; for (const k in c.got) if ((c.got[k] *= .5) < .3) delete c.got[k]; if (cityR(c) - a > .002) grew = true; c.lm = c.made; c.lt = c.moved; c.made = c.moved = 0; }
   for (const i of G.inds) { i.lm = i.made; i.lt = i.moved; const f = i.made ? i.moved / i.made : 0; i.made = i.moved = 0; if (i.prod && Math.random() < .06) { const u = Math.random() < .35 + f * .6, was = i.prod; i.prod = Math.round(clamp(i.prod * (u ? 1.18 : .88), 60, 900)); if (f > 0 && i.prod !== was) EV.news(`${INDUSTRY[i.k].n} ${i.n} ${u ? 'steigert' : 'senkt'} die Förderung auf ${i.prod} im Monat.`, u ? 2 : 0, i.t); } }
   G.contracts = G.contracts.filter(k => { if (k.end > G.day) return true; if (k.got > 0) EV.news(`Auftrag für ${CARGO[k.c].n} ist abgelaufen.`, 1); return false; }); if (G.contracts.length < 4 && Math.random() < .4) newContract();
   if (dateOf(G.day).getUTCMonth() % 6 === 0 && grew) { setUrban(); const ch = growStreets(); quiet = true; ch.push(...outRoads(), ...joinStreets()); quiet = false; if (ch.length) netChanged([...new Set(ch)]); EV.cities(); }
@@ -266,7 +274,7 @@ function yearly() { const y = yearNow(); for (const c of G.co) if (c) { c.fin.pu
   for (const v of G.veh) if (Math.floor((G.day - v.born) / 365) >= 24) { if (v.o === AI || G.renew) { const cost = vehPrice(model(v.md), v.w) - vehValue(v); if (G.co[v.o].money > cost) { pay(v.o, -cost, 'buy'); v.born = G.day; } } else if (Math.floor((G.day - v.born) / 365) === 24) EV.news(`${line(v.l).n}: Fahrzeug ${v.nr} ist alt und fällt öfter aus.`, 1); } }
 function newContract() { for (let q = 0; q < 20; q++) { const cs = Object.keys(CARGO).filter(c => c !== 'post'), c = cs[Math.random() * cs.length | 0], k = {id: G.uid++, c, got: 0, end: G.day + 730 + Math.random() * 540}; let d;
     if (CITY_WANTS.includes(c)) { const big = G.cities.filter(x => x.pop > 9e4); d = big[Math.random() * big.length | 0]; k.city = d.id; } else { const p = G.inds.filter(i => (INDUSTRY[i.k].in || []).includes(c)); d = p[Math.random() * p.length | 0]; k.ind = d.id; }
-    if (G.contracts.some(x => x.c === c)) continue; k.n = (c === 'pax' ? 1500 : 500) + Math.round(Math.random() * 10) * 100; k.pay = Math.round(k.n * CARGO[c].rate * (c === 'pax' ? 55 : 130) / 1000) * 1000; G.contracts.push(k); if (G.day > 1) EV.news(`Neuer Auftrag: ${num(k.n)} ${CARGO[c].n} nach ${d.n}.`, 0); return; } }
+    if (G.contracts.some(x => x.c === c)) continue; k.n = (c === 'pax' ? 400 : 150) + Math.round(Math.random() * 10) * 25; k.pay = Math.round(k.n * CARGO[c].rate * (c === 'pax' ? 210 : 460) / 1000) * 1000; G.contracts.push(k); if (G.day > 1) EV.news(`Neuer Auftrag: ${num(k.n)} ${CARGO[c].n} nach ${d.n}.`, 0); return; } }
 const GOALS = [['first', 'Erste Linie in Betrieb', 50000, () => G.veh.some(v => v.o === ME)], ['pax', '25.000 Fahrgäste befördert', 150000, () => G.stats.pax >= 25000], ['contract', 'Ersten Auftrag erfüllt', 0, () => G.done.contract],
   ['chain', 'Autos aus deutschem Stahl geliefert', 300000, () => (G.co[ME].fin.some(f => f.inc.auto > 0))], ['ten', 'Zehn Städte angeschlossen', 400000, () => { const s = new Set(); for (const q of G.stations) if (q.o === ME) (q._c || []).forEach(c => s.add(c)); return s.size >= 10; }],
   ['ns', 'Hamburg und München auf der Schiene verbunden', 600000, () => { const f = n => G.stations.filter(s => s.o === ME && s.m === 'rail' && covers(s).c.some(c => c.n === n)); return f('Hamburg').some(a => f('München').some(b => route('rail', a.t, b.t))); }],
