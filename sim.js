@@ -97,10 +97,14 @@ const vehValue = v => vehPrice(model(v.md), v.w) * Math.max(.08, .8 - (G.day - v
 const COST = {rail: 5000, road: 2000, tram: 2400};
 const gA = new Float32Array(N), pA = new Int32Array(N), dA = new Int8Array(N);
 // opt 1: vorhandene schmale Straßen so lassen, opt 2: gewundene Landstraße. Sonst baut der Straßenbau schmale Straßen aus.
-const narrow = (a, b) => lane[a] || lane[b];
+// Felder mit Häusern: Straßen führen daran vorbei und werden dort nicht verbreitert
+const homes = t => t >= 0 && (urban[t] || village[t]) && !river[t] && !rail[t] && !block[t] && !stAt.has(t);
+const razes = (t, s, d) => homes(t) || homes(s) || d & 1 && (homes(step(t, (d + 7) % 8)) || homes(step(t, (d + 1) % 8)));
+const narrow = (a, b) => lane[a] && !homes(a) || lane[b] && !homes(b);
 function planTrack(k, a, b, o, opt = 0) {
   const wide = k === 'road' && o && !opt, net = NET[k], base = COST[k], ok = t => { if (kind[t] !== LAND) return false; const s = stAt.get(t); if (s) return compat(s.m, k); return !block[t]; };
   if (a === b || !ok(a) || !ok(b)) return null;
+  const spare = k === 'road' && o;
   const far = opt === 2 ? octile(a, b) * 1.25 + 6 : 1e9, hw = opt === 2 ? .8 : .6;
   gA.fill(1e12); pA.fill(-1); dA.fill(-1); const q = new Heap(); gA[a] = 0; q.push(0, a); const shut = new Uint8Array(N);
   while (q.size) { const t = q.pop(); if (shut[t]) continue; shut[t] = 1; if (t === b) break;
@@ -108,12 +112,13 @@ function planTrack(k, a, b, o, opt = 0) {
       const tn = dA[t] < 0 ? 0 : turn(dA[t], d); if (tn > 2) continue;
       const dh = Math.abs(nodeH[s] - nodeH[t]); if (k === 'rail' && dh > 1.3) continue;
       if (net[t] >> d & 1) w = wide && narrow(t, s) ? stepCost(k, t, s, d) * .5 : base * .25 * DL[d]; else w = stepCost(k, t, s, d) * (urban[s] ? 1.1 : 1) * (opt === 2 ? .6 + 1.5 * noise(tx(s) * .45, tz(s) * .45, 61) : 1) + dh * base * 2;
+      if (spare && !(net[t] >> d & 1) && razes(t, s, d)) w += base * 60;
       w += tn * base * (tn > 1 ? 1.2 : .12);
       const g = gA[t] + w; if (g < gA[s]) { gA[s] = g; pA[s] = t; dA[s] = d; q.push(g + octile(s, b) * base * hw, s); } } }
   if (pA[b] < 0) return null;
   const tiles = []; for (let t = b; t >= 0; t = pA[t]) tiles.push(t); tiles.reverse();
-  let cost = 0, len = 0, bridges = 0; for (let i = 0; i + 1 < tiles.length; i++) { const d = dA[tiles[i + 1]]; if (!(net[tiles[i]] >> d & 1)) { cost += stepCost(k, tiles[i], tiles[i + 1], d); len++; if (river[tiles[i + 1]]) bridges++; } else if (wide && narrow(tiles[i], tiles[i + 1])) { cost += stepCost(k, tiles[i], tiles[i + 1], d) * .5; len++; } }
-  return {k, wide, tiles, cost: Math.round(cost), len, bridges, dirs: tiles.slice(1).map(t => dA[t])};
+  let cost = 0, len = 0, bridges = 0, raze = 0; for (let i = 0; i + 1 < tiles.length; i++) { const d = dA[tiles[i + 1]]; if (!(net[tiles[i]] >> d & 1)) { if (spare && razes(tiles[i], tiles[i + 1], d)) raze++; cost += stepCost(k, tiles[i], tiles[i + 1], d); len++; if (river[tiles[i + 1]]) bridges++; } else if (wide && narrow(tiles[i], tiles[i + 1])) { cost += stepCost(k, tiles[i], tiles[i + 1], d) * .5; len++; } }
+  return {k, wide, raze, tiles, cost: Math.round(cost), len, bridges, dirs: tiles.slice(1).map(t => dA[t])};
 }
 function stepCost(k, t, s, d) { const b = COST[k]; let c = b * DL[d] + Math.abs(nodeH[s] - nodeH[t]) * b * 3;
   if (k === 'tram' && road[s]) return c * (river[s] ? 2 : 1);
@@ -121,7 +126,7 @@ function stepCost(k, t, s, d) { const b = COST[k]; let c = b * DL[d] + Math.abs(
   if (urban[s]) c += k === 'rail' ? 15000 : 1500; if (forest[s]) c += 900; return c; }
 function applyTrack(k, p, o) { const net = NET[k], own = OWN[k], ch = [];
   for (let i = 0; i + 1 < p.tiles.length; i++) { const a = p.tiles[i], b = p.tiles[i + 1], d = p.dirs[i], e = (d + 4) % 8; if (net[a] >> d & 1) continue; if (!net[a]) own[a] = o; net[a] |= 1 << d; if (!net[b]) own[b] = o; net[b] |= 1 << e; ch.push([a, d], [b, e]); }
-  if (p.wide) for (const t of p.tiles) if (lane[t]) { lane[t] = 0; ch.push([t, -1]); }
+  if (p.wide) for (const t of p.tiles) if (lane[t] && !homes(t)) { lane[t] = 0; ch.push([t, -1]); }
   netChanged(p.tiles); return ch; }
 let quiet = false;   // beim Aufbau der Karte nicht nach jeder Straße neu zeichnen
 function netChanged(tiles) { netVer++; routes.clear(); if (!quiet) EV.tiles(tiles); }
