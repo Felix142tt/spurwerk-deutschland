@@ -23,7 +23,7 @@ function newGame(o) {
   quiet = true; setUrban();
   for (const [k, n, lo, la] of PLANTS) { const sp = findFree(px(lo), pz(la), 13); if (sp < 0) continue; const d = INDUSTRY[k], id = G.inds.length;
     G.inds.push({id, k, n, t: sp, x: tx(sp) + 1, z: tz(sp) + 1, prod: d.prod ? Math.round(d.prod * (.8 + hash(id, 3) * .5)) : 0, stock: {}, made: 0, moved: 0, lm: 0, lt: 0}); block4(sp, id + 1); }
-  growStreets(); outRoads(); for (const [a, b] of HIGHWAYS) { const f = n => { const c = G.cities.find(c => c.n === n); return landNear(tileAt(c.x, c.z)); }, p = planTrack('road', f(a), f(b), 0); if (p) applyTrack('road', p, 0); } joinStreets(); landRoads(); villages(); quiet = false;
+  growStreets(); outRoads(); for (const [a, b] of HIGHWAYS) { const f = n => { const c = G.cities.find(c => c.n === n); return landNear(tileAt(c.x, c.z)); }, p = planTrack('road', f(a), f(b), 0); if (p) applyTrack('road', p, 0); } joinStreets(); landRoads(); splitRoads(); villages(); quiet = false;
   G.co[ME].fin = [mkFin(o.year)]; G.co[AI].fin = [mkFin(o.year)]; netVer++; routes.clear();
   for (let i = 0; i < 3; i++) newContract();
 }
@@ -55,7 +55,7 @@ const OUT = 3;
 function outRoads() { const ch = [], ok = t => t >= 0 && kind[t] === LAND && !river[t] && !block[t] && !rail[t] && !stAt.has(t);
   for (const c of G.cities) { const R = Math.ceil(cityR(c)) + 1, own = []; for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (inside(c.x + i, c.z + j)) { const t = tileAt(c.x + i, c.z + j); if (urban[t] === c.id + 1 && road[t] && !river[t] && !block[t]) own.push(t); }
     for (const d of [0, 2, 4, 6]) { let best = null, bs = -1e9;
-      for (const a of own) { const l = [a]; let n = 0, t = a, hit = false; while (n < OUT) { const s = step(t, d); if (s < 0 || Math.abs(nodeH[s] - nodeH[t]) > 1.2) break; const con = road[t] >> d & 1; if (!con && !ok(s)) break; if (urban[s] === c.id + 1 && l.length > 1 + R) break; l.push(s); if (urban[s] !== c.id + 1) n++; t = s; if (urban[s] && urban[s] !== c.id + 1 && road[s]) { hit = true; break; } }
+      for (const a of own) { const l = [a]; let n = 0, t = a, hit = false; while (n < OUT) { const s = step(t, d); if (s < 0 || Math.abs(nodeH[s] - nodeH[t]) > 1.2) break; const con = road[t] >> d & 1; if (!con && !ok(s)) break; if (urban[s] === c.id + 1 && l.length > 1 + R || !con && urban[s] !== c.id + 1 && (urban[s] || [0, 1, 2, 3, 4, 5, 6, 7].some(e => { const q = step(s, e); return q >= 0 && q !== t && road[q] && urban[q] !== c.id + 1; }))) break; l.push(s); if (urban[s] !== c.id + 1) n++; t = s; if (urban[s] && urban[s] !== c.id + 1 && road[s]) { hit = true; break; } }
         if (!n) continue; const u = tx(a) + .5 - c.x, v = tz(a) + .5 - c.z, side = Math.abs(u * DZ[d]) + Math.abs(v * DX[d]), fresh = l.slice(1).filter((s, i) => !(road[l[i]] >> d & 1)).length, s = (hit ? OUT : n) * 10 - side * 2 - fresh * 1.5; if (s > bs) { bs = s; best = l; } }
       if (best) for (let k = 0; k + 1 < best.length; k++) { const a = best[k], b = best[k + 1]; if (road[a] >> d & 1) continue; road[a] |= 1 << d; road[b] |= 1 << ((d + 4) % 8); ch.push(a, b); } } }
   return ch; }
@@ -64,6 +64,13 @@ function outRoads() { const ch = [], ok = t => t >= 0 && kind[t] === LAND && !ri
 function landRoads() { const C = G.cities, E = []; for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) { const a = C[i], b = C[j], q = (a.x - b.x) ** 2 + (a.z - b.z) ** 2; if (q > 48 * 48 || HIGHWAYS.some(h => h.includes(a.n) && h.includes(b.n)) || C.some(c => c !== a && c !== b && (c.x - a.x) ** 2 + (c.z - a.z) ** 2 + (c.x - b.x) ** 2 + (c.z - b.z) ** 2 < q)) continue; E.push([q, a, b]); }
   E.sort((a, b) => a[0] - b[0]); const at = c => { let r = -1, bd = 1e9; const t = tileAt(c.x, c.z); if (road[t] && !river[t]) return t; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (inside(c.x + i, c.z + j)) { const s = tileAt(c.x + i, c.z + j), d = i * i + j * j; if (road[s] && !river[s] && d < bd) { bd = d; r = s; } } return r < 0 ? landNear(t) : r; };
   for (const [, a, b] of E) { const p = planTrack('road', at(a), at(b), 0, 2); if (!p) continue; const fresh = p.tiles.filter(t => !road[t]); for (const t of fresh) lane[t] = 1; applyTrack('road', p, 0); } }
+// Zum Spielbeginn ist keine Stadt mit einer anderen verbunden: Jedes Straßenfeld gehört zur nächsten Stadt, an der Grenze entsteht eine Lücke
+function splitRoads() { const own = new Int16Array(N).fill(-1), clear = t => { for (let d = 0; d < 8; d++) if (road[t] >> d & 1) road[step(t, d)] &= ~(1 << (d + 4) % 8); road[t] = 0; lane[t] = 0; };
+  const spread = () => { own.fill(-1); const q = []; for (let t = 0; t < N; t++) if (road[t] && urban[t]) { own[t] = urban[t] - 1; q.push(t); } for (let i = 0; i < q.length; i++) for (let d = 0; d < 8; d++) if (road[q[i]] >> d & 1) { const s = step(q[i], d); if (own[s] < 0) { own[s] = own[q[i]]; q.push(s); } } };
+  spread(); const gap = new Set(); for (let t = 0; t < N; t++) for (let d = 0; d < 8; d++) if (road[t] >> d & 1) { const s = step(t, d); if (own[s] === own[t]) continue; road[t] &= ~(1 << d); road[s] &= ~(1 << (d + 4) % 8); for (const q of [t, s]) if (!urban[q]) { gap.add(q); for (let e = 0; e < 8; e++) if (road[q] >> e & 1) { const n = step(q, e); if (!urban[n]) gap.add(n); } } }
+  gap.forEach(clear); spread(); for (let t = 0; t < N; t++) if (road[t] && own[t] < 0) clear(t);
+  // Keine halben Brücken und keine einzelnen Felder ohne Anschluss
+  for (let more = true; more;) { more = false; for (let t = 0; t < N; t++) { if (!road[t] && lane[t]) lane[t] = 0; if (road[t] && river[t] && !(road[t] & (road[t] - 1))) { clear(t); more = true; } } } }
 // Dörfer an den Landstraßen, mit einer kurzen Seitenstraße
 function villages() { const cand = [], put = []; for (let t = 0; t < N; t++) if (road[t] && !urban[t] && !river[t] && !block[t] && nodeH[t] < 2.6) cand.push([hash(t, 4, 33), t]);
   cand.sort((a, b) => a[0] - b[0]); for (const [h, t] of cand) { const x = tx(t) + .5, z = tz(t) + .5; if (put.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < 30) || G.cities.some(c => Math.hypot(c.x - x, c.z - z) < cityR(c) + 2.4)) continue; put.push([x, z]); village[t] = 2;
