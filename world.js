@@ -69,7 +69,7 @@ function genWorld() {
     riverLines.push({name, nav, line});
     for (const p of line) for (let j = Math.max(0, Math.ceil(p[2] * 2 - 4)); j <= Math.min(FD - 1, p[2] * 2 + 4); j++) for (let i = Math.max(0, Math.ceil(p[0] * 2 - 4)); i <= Math.min(FW - 1, p[0] * 2 + 4); i++) { const d = Math.hypot(i / 2 - p[0], j / 2 - p[2]), k = j * FW + i; if (d < near[k]) { near[k] = d; lev[k] = p[1]; } }
   }
-  for (let k = 0; k < near.length; k++) if (near[k] < 2) { const w = 1 - smooth(.42, 2, near[k]); if (landF[k] >= .5) { Hf[k] = near[k] < .42 ? lev[k] - .16 : mix(Hf[k], lev[k] + .05, w); } }
+  for (let k = 0; k < near.length; k++) if (near[k] < 2) { const w = 1 - smooth(.66, 2, near[k]); if (landF[k] >= .5) { Hf[k] = near[k] < .3 ? lev[k] - .1 : near[k] < .66 ? lev[k] - .03 : mix(Hf[k], lev[k] + .03, w); } }
   // Rand abfallen lassen, damit die Karte wie ein Modell wirkt
   for (let j = 0; j < FD; j++) for (let i = 0; i < FW; i++) { const e = Math.min(i, j, FW - 1 - i, FD - 1 - j) / 2; if (e < 5) Hf[j * FW + i] = mix(-1, Hf[j * FW + i], smooth(0, 5, e)); }
   for (let t = 0; t < N; t++) { const x = tx(t) + .5, z = tz(t) + .5;
